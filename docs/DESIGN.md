@@ -1,7 +1,8 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: 초안 v0.2 (2026-12-10) — v0.1(커밋 `43dbbc0`)에 사용자 결정 5건 반영: Supabase 새 프로젝트, 근거 문장 최소 길이 삭제, OpenRouter 무료 모델, 승인 20개 초과 유지, Node.js 설치 완료
-- 근거: `docs/PRD.md` v0.2(커밋 `3a94a71`), 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
+- 판: v0.3 (2026-12-10) — v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
+- v0.2: v0.1(커밋 `43dbbc0`)에 사용자 결정 5건 반영: Supabase 새 프로젝트, 근거 문장 최소 길이 삭제, OpenRouter 무료 모델, 승인 20개 초과 유지, Node.js 설치 완료
+- 근거: `docs/PRD.md` v0.3, 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
 - 이 문서는 PRD의 요구를 **어떻게** 지킬지 정한다. 요구 ID(R-, F-, S-, N-)는 PRD를 가리킨다.
 
 ---
@@ -250,15 +251,29 @@ update qz_attempts ... where id = :id and submitted_at is null  -- 두 번째 �
 ### 3.8 순위표(`qz_leaderboard`)
 
 ```sql
-select rank() over (order by a.score desc, elapsed asc) as rank,
-       p.display_name as name, a.score,
-       floor(extract(epoch from a.submitted_at - a.started_at))::int as elapsed
-from qz_attempts a join qz_profiles p on p.user_id = a.player_id
-where a.contest_id = :id and a.submitted_at is not null and not a.is_late
-order by rank, a.submitted_at;
+select rank() over (order by t.score desc, t.elapsed asc) as rank,
+       t.name, t.score, t.elapsed
+from (
+  select p.display_name as name,
+         a.score,
+         floor(extract(epoch from a.submitted_at - a.started_at))::int as elapsed,
+         a.submitted_at
+  from qz_attempts a join qz_profiles p on p.user_id = a.player_id
+  where a.contest_id = :id and a.submitted_at is not null and not a.is_late
+) t
+order by rank, t.submitted_at;
 ```
-- `rank()`는 같은 점수·같은 초에 같은 순위를 주고 다음 순위를 건너뛴다(1, 1, 3, R-LB-2).
+- 같은 SELECT 안에서 정한 별명(`elapsed`)은 window의 `ORDER BY`에서 쓸 수 없다. 그래서 **하위 쿼리에서 소수점을 버린 초(`floor`)를 먼저 계산**하고, 바깥 쿼리의 `rank()`와 정렬은 그 정수 초만 쓴다. 이렇게 하면 화면에 보이는 `elapsed`와 순위 판정에 쓰는 값이 같다.
+- 소수점 이하 시간으로 순위를 가르지 않는다. 같은 점수에 42.1초와 42.8초는 둘 다 `elapsed = 42`이므로 **같은 순위**다(공고 2.3절 4번, R-LB-2).
+- `rank()`는 같은 순위 다음 순위를 그 인원만큼 건너뛴다(1, 1, 3).
+- 같은 순위 안의 줄 순서만 `submitted_at`으로 정한다(순위 값에는 영향 없음). `submitted_at`은 바깥으로 내보내지 않는다.
 - 반환 열은 rank, name, score, elapsed 4개뿐(R-LB-3, S-15).
+- **TEST-PLAN에 넣을 시험**(이 설계의 근거가 되는 경우):
+  1. 같은 점수, 풀이 시간 42.1초와 42.8초 → 두 행 모두 `elapsed = 42`, 같은 순위.
+  2. 1번에 더해 같은 점수 43.0초인 응시자 → 순위 1, 1, 3.
+  3. 점수가 높으면 풀이 시간이 길어도 앞섬(점수 우선).
+  4. 지각 제출과 미제출은 행에 없음(R-LB-1).
+  - 시험 데이터는 `started_at`·`submitted_at`을 소수점 초까지 정해 넣어야 하므로, 채점 함수를 거치지 않고 Supabase MCP의 SQL로 시험용 대회에 직접 넣은 뒤 `qz_leaderboard`의 결과를 확인한다.
 
 ---
 
@@ -297,7 +312,8 @@ tests/                       단위·E2E·직접 요청 공격 시험
 - **깃허브 로그인**: `login-github` → 서버 액션이 `signInWithOAuth({provider:'github', redirectTo: SITE_URL + '/auth/callback'})` → 깃허브 → Supabase → `/auth/callback?code=…` → `exchangeCodeForSession` → `/onboarding` 또는 `/`.
   - `next` 값은 `/`로 시작하고 `//`로 시작하지 않는 경로만 허용, 그 밖은 `/`(S-19).
   - Supabase URL 설정: Site URL = Vercel Production 주소, Redirect URLs = 그 주소의 `/auth/callback`과 `http://localhost:3000/auth/callback`.
-- **가입**: 이메일 가입 화면은 두지 않고, Supabase의 이메일 가입(Allow signups for Email)을 끈다. 이메일 계정은 채점용 5개뿐이다(F-AUTH-4). 깃허브 신규 사용자는 첫 로그인 때 계정이 생긴다. GitHub provider는 켜져 있음(사용자 확인, 2026-12-10).
+- **가입**: 앱에 **이메일 가입 화면만 두지 않는다**. Supabase의 가입 허용 설정은 **끄지 않는다**. 전체 가입을 끄면 깃허브 신규 사용자도 첫 로그인 때 계정이 만들어지지 않아 로그인이 막히기 때문이다. 채점용 이메일 계정은 5개뿐이다(F-AUTH-4). GitHub provider는 켜져 있음(사용자 확인, 2026-12-10).
+  - 가입 설정을 켜 두므로, 누군가 Supabase Auth API로 이메일 가입을 직접 할 수는 있다. 그렇게 생긴 사용자도 깃허브 신규 사용자와 같이 프로필이 없는 상태라 `/onboarding`에서 역할을 고르기 전에는 아무것도 할 수 없고, 고른 뒤에도 그 역할의 권한만 가진다(남의 데이터 권한은 3.3~3.5절이 막음). 이 점은 TEST-PLAN에서 확인한다.
 - **채점용 계정**: Auth 계정 5개는 사용자가 「Auto Confirm」으로 **이미 만들었다**(2026-12-10). 남은 일은 테이블을 만든 뒤 SQL로 `qz_profiles`에 5행(출제자1·2 = setter, 응시자1~3 = player, display_name은 공고 4.2절 표)을 넣는 것이다. 이 SQL에는 비밀번호가 없고, 이메일로 `auth.users`의 id를 찾아 넣는다.
 - 서버의 사용자 확인은 항상 `supabase.auth.getUser()`(토큰을 Auth 서버로 검증)로 한다. 쿠키의 세션을 그대로 믿지 않는다.
 - `logout`: 서버 액션 `signOut` → `/`.
@@ -352,6 +368,12 @@ tests/                       단위·E2E·직접 요청 공격 시험
 
 - 응시 화면의 클라이언트 컴포넌트가 「화면에 있음 → 벗어남」 전환 때 1번 센다: `document.visibilitychange`(hidden) 또는 `window.blur` 중 먼저 온 것. 다시 `visible`이고 `focus`가 돌아오기 전까지는 더 세지 않는다(탭 전환 1번이 2번으로 세지지 않게).
 - 전송: `navigator.sendBeacon('/api/attempts/{id}/leave')`(탭이 닫혀도 전송). Route Handler는 쿠키 세션으로 `qz_record_leave`를 부르고 새 값을 돌려준다. 화면 숫자는 서버 값으로 맞춘다.
+- **CSRF 방어(S-26)**: 이 Route Handler는 서버 액션이 아니므로 Next.js의 서버 액션 Origin 검사를 받지 못한다. 그래서 직접 검사한다.
+  1. `POST`만 받는다(그 밖은 405).
+  2. 요청의 `Origin` 헤더가 `new URL(SITE_URL).origin`과 **정확히 같을 때만** 처리한다. `Origin`이 없거나 다르면 403을 돌려주고 DB 함수를 부르지 않는다.
+  3. 그다음 `getUser()`로 로그인을 확인하고, `qz_record_leave`가 본인 응시·미제출을 확인한다.
+  - 다른 사이트의 페이지가 로그인한 응시자의 브라우저로 이 주소에 요청을 보내 남의 이탈 횟수를 올리는 공격을 막는다. 세션 쿠키의 `SameSite=Lax`도 다른 사이트의 POST에 쿠키를 싣지 않지만, 브라우저 동작에만 기대지 않으려고 서버에서도 검사한다.
+  - `SITE_URL`은 Production 주소이므로 Vercel Preview 배포에서는 이탈 기록이 403이 된다. 채점은 Production으로 하므로 허용한다. 로컬은 `.env.local`의 `SITE_URL=http://localhost:3000`으로 동작한다.
 - 제출 뒤에는 세지 않는다(함수가 막음).
 
 ### 4.5 시각 처리(F-CON-4, N-5)
@@ -438,6 +460,7 @@ Next.js 서버 액션의 Origin 검사로 CSRF를 막는다. 출력은 React 이
 | S-19 | 4.2 next 검사, SITE_URL |
 | S-20 | 2.1, server-only, 빌드 결과 검사 |
 | S-22 | 4.6 |
+| S-26 | 4.4 Route Handler의 `Origin` = `SITE_URL` 검사 |
 | F-FOOT-1 | 6장 |
 
 ---
