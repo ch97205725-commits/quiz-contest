@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.8 (2026-12-11) — 3.5절에 AI 호출 기록 함수 `qz_ai_begin`, `qz_ai_finish`를 더함(함수 19개 → 21개). v0.7까지는 5장이 `qz_ai_calls`에 기록한다고 하면서 3.3절은 권한을 주지 않고 쓰는 함수도 없어, 앱이 호출 제한을 셀 수 없었다(`report/cases.md` 사례 4). 3.5.1절에 S4 함수의 인자·반환 형식과 막힘 문구를 정함
+- 판: v0.9 (2026-12-11) — S4 리뷰 반영(사례 5): 시작 시각 판정은 행을 잠근 **뒤** `clock_timestamp()`로 하고(3.5.1절), 선택지 검사가 빈 배열에서도 막힘 문구를 내게 함
+- v0.8 (2026-12-11): 3.5절에 AI 호출 기록 함수 `qz_ai_begin`, `qz_ai_finish`를 더함(함수 19개 → 21개). v0.7까지는 5장이 `qz_ai_calls`에 기록한다고 하면서 3.3절은 권한을 주지 않고 쓰는 함수도 없어, 앱이 호출 제한을 셀 수 없었다(`report/cases.md` 사례 4). 3.5.1절에 S4 함수의 인자·반환 형식과 막힘 문구를 정함
 - v0.7 (2026-12-10): S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
 - v0.6: S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
 - v0.5: v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
@@ -20,7 +21,7 @@
    - 2겹(강의 8장 방식): 공격자가 publishable 키와 자기 로그인 토큰으로 Supabase REST(PostgREST)를 직접 불러도, **테이블 권한(GRANT)과 RLS 정책**이 막는다.
 3. **쓰기는 함수로만 한다.** `anon`과 `authenticated` 역할에는 `qz_` 테이블의 INSERT/UPDATE/DELETE 권한을 주지 않는다. 모든 쓰기는 규칙을 검사하는 `SECURITY DEFINER` 함수(RPC)로만 한다.
 4. **비밀 열은 권한으로 가린다.** RLS는 행만 거른다. 정답과 정답 단서(R-VIS-5)는 **열 권한**으로 숨기고, 출제자에게는 소유를 확인하는 함수로만 준다.
-5. **시각은 DB의 `now()`가 기준이다**(R-TIME-1, S-21). 클라이언트 시각은 남은 시간 표시에만 쓴다.
+5. **시각은 DB 시각이 기준이다**(R-TIME-1, S-21). 클라이언트 시각은 남은 시간 표시에만 쓴다. 판정 방식은 3.5.1절 「시각 판정」을 따른다.
 6. **비밀 키를 앱 실행에 쓰지 않는다.** Supabase secret 키는 Vercel 환경 변수에도 두지 않는다(유출 경로 자체를 없앰). 앱은 publishable 키 + 사용자 세션으로만 DB에 접근한다.
 
 ---
@@ -238,8 +239,9 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 #### 3.5.1 S4 함수의 세부 형식
 
 - **막힘 문구:** `BLOCKED:<사유>`의 사유는 화면에 「막힘: 사유」로 그대로 보이므로 한국어로 쓴다. 시험이 기대하는 문구: 두 번째 제출은 `BLOCKED:이미 냈음`(TEST-PLAN T-SUB-1). AI 호출 제한은 `BLOCKED:호출 제한(…)`이며, AI 서버 액션은 이것을 「실패: 호출 제한 …」으로 바꾼다(5장 7번).
+- **시각 판정:** `now()`는 트랜잭션이 **시작된** 시각이라, 시작 시각 직전에 열린 트랜잭션이 잠금을 기다리다 시작 시각 뒤에 쓰기를 마칠 수 있다(사례 5). 그래서 시작 뒤 잠금 검사(출제자 함수 7개, `qz_ai_begin`, 잠금 트리거), 응시 시작의 시각 검사, 제출의 지각 판정과 `submitted_at`·`started_at`은 **대상 행을 잠근 뒤 `clock_timestamp()`**로 한다. `qz_start_attempt`는 대회 행을 `for share`로 읽어, 같은 대회의 승인·수정(`for update`)이 끝나기를 기다린다. 화면에 보이는 상태(`qz_contest_status`)와 공개 판정(`qz_my_answers`)은 `now()`로 충분하다(쓰기가 없음).
 - **로그인·역할:** `auth.uid()`가 NULL이면 `BLOCKED:로그인이 필요합니다`, 프로필이 없으면 `BLOCKED:역할을 먼저 고르세요`(R-ROLE-3).
-- **문항 입력 검사:** `qz_save_question`·`qz_update_question`은 본문 1~1,000자, 선택지가 정확히 4개이고 각 1~200자, 정답 1~4를 막힘 문구로 먼저 검사한다(제약 오류가 「실패」로 보이지 않게). 판단 기준·근거 문장·근거의 출처는 앞뒤 공백을 빼고 빈 글이면 NULL로 저장한다.
+- **문항 입력 검사:** `qz_save_question`·`qz_update_question`은 본문 1~1,000자, 선택지가 정확히 4개(빈 배열 포함, `coalesce(array_length, 0)`)이고 각 1~200자, 정답 1~4를 막힘 문구로 먼저 검사한다(제약 오류가 「실패」로 보이지 않게). 판단 기준·근거 문장·근거의 출처는 앞뒤 공백을 빼고 빈 글이면 NULL로 저장한다.
 - **`qz_contest_status` 반환(1행):** `approved_count`, `status`(`scheduled`/`running`/`ended`), `starts_at`, `ends_at`, `reveal_at`(= ends_at + 5분), `db_now`, `my_role`, `my_attempt_id`, `my_state`(NULL/`in_progress`/`submitted`/`late`). 로그인하지 않았으면 `my_` 열은 NULL. 대회가 없으면 `BLOCKED:대회가 없습니다`.
 - **`qz_start_attempt` 반환:** 새 응시 id. 문항 순서는 `order by random()`, 선택지 순서는 `{1,2,3,4}`를 `random()`으로 섞은 배열. 동시에 두 번 불러도 UNIQUE(contest_id, player_id)가 하나만 남기고, 진 쪽은 `BLOCKED:이미 응시했습니다`.
 - **`qz_attempt_view` 반환(jsonb):** `{attempt_id, contest_id, started_at, deadline_at(= started_at + 300초), db_now, submitted, is_late, leave_count, questions: [{question_id, position, body, choices: [{no(섞기 전 번호), text}] (보이는 순서)}]}`. 정답 관련 값은 없다.

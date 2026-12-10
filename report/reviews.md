@@ -12,3 +12,12 @@
 | 4 | TEST-PLAN 8.2절과 FK 동작이 다름(낮음, 문서) | `001_tables.sql`의 `qz_ai_calls.user_id … on delete cascade` 확인 | **받아들임.** 8.2절 문장을 고치고, 1번에 「지울 대회의 모든 응시」를 더함 |
 | 5 | `is_late=true`이고 `score=NULL`, `submitted_at < started_at`이 허용됨(낮음) | PGlite에서 둘 다 「허용」으로 재현 | **받아들임.** 003에서 CHECK 고침. Supabase에서 ③ 거부 확인 |
 | S4 | 새 함수 EXECUTE를 anon·authenticated에서도 회수, 출제자도 정답은 함수로만, 정리 삭제가 잠금 트리거에 걸리는지 | S4에서 실행해 확인할 것 | S4 완료 조건에 포함(PLAN S4 `routine_privileges` 확인, TEST-PLAN 8.2절 2번 주석) |
+
+## S4 — security-reviewer (2026-12-11, 커밋 `9b4c3c6` 대상)
+
+| # | 지적(리뷰어 판단 심각도) | 직접 확인 | 처리 |
+|---|---|---|---|
+| 1 | 빈 선택지 배열 `{}`가 함수 검사를 건너뛰고 CHECK 오류 원문이 나감(낮음) | 실제 함수로 PGlite 재현(`tests/db/pglite-s4-review.mjs`): `23514 … violates check constraint "qz_questions_choices_chk"` | **받아들임.** `006_review_hardening.sql`로 길이를 먼저 검사. 사례 5 |
+| 2 | 시작 시각 직전에 열린 트랜잭션이 시작 뒤에 쓸 수 있음(`now()`는 트랜잭션 시작 시각)(낮음) | PGlite 재현: 시작 1.5초 전 트랜잭션이 2초 뒤 문항 저장 성공, `그 대회의 문항 수 = 1` | **받아들임.** 006: 행을 잠근 뒤 `clock_timestamp()`로 판정, 응시 시작은 대회 행 `for share`. DESIGN v0.9. 사례 5 |
+| 3 | 300초가 지난 미제출 응시도 이탈 횟수가 늘어남(낮음) | 확인 안 함(코드만 읽음) | **받지 않음.** PRD R-LEAVE-1·S-14의 「응시 중」은 DESIGN 3.5절에서 「본인 응시, 미제출」로 정했다. 횟수는 점수에 영향이 없고(공고 152행) 늘리기만 된다 |
+| 4 | 제출 직후 점수로 여러 계정이 대회 중에 정답을 알아낼 수 있음(낮음, 설계) | 공고 163행 「제출한 뒤 자기 점수를 바로 확인」 | **받지 않음(감수).** 공고가 요구하는 동작이다. 문항별 정오는 공개 시각 전에는 주지 않는다(`qz_my_answers`). README 「알려진 한계」에 적을 것(S13) |

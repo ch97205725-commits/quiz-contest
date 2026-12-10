@@ -120,3 +120,33 @@
   PASS  한국 시각 오늘 0시부터 200회 → 막힘  — BLOCKED:호출 제한(하루 200회)
   ```
   - Supabase `routine_privileges`: `authenticated`에 `qz_ai_begin`, `qz_ai_finish` EXECUTE가 있다.
+
+---
+
+## 사례 5. 시작 시각 경계에서 잠금이 새고, 빈 선택지 배열에 오류 원문이 나감(S4 함수)
+
+- **틀린 곳:** `db/migrations/004_functions.sql`, `005_lock_triggers.sql`(커밋 `9b4c3c6`)과 그 근거인 DESIGN v0.8 3.5.1절(「시각 판정은 `now()`」).
+  - `now()`는 트랜잭션이 **시작된** 시각이다. 시작 시각 직전에 열린 트랜잭션은 시작 뒤에도 함수 검사와 트리거를 모두 통과했다.
+  - 선택지 검사 `array_ndims(p_choices) <> 1`은 빈 배열에서 NULL이 되어 거짓으로 처리됐다.
+- **찾은 사람:** security-reviewer 에이전트(S4 검토)가 코드를 읽고 지적했고, 클로드가 실제 함수로 재현했다. 「클로드의 결과가 실제와 다른」 경우다(PGlite 128건이 통과한 함수에 남은 허점).
+- **규칙을 알린 곳:** 공고 2장 「시작 뒤에는 문항을 바꿀 수 없음」, PRD R-LOCK·S-10, DESIGN 3.5절(규칙 위반은 `BLOCKED:` 사유).
+- **나. 직접 확인한 증거:** 2026-12-11, 세션 이름: (사용자가 채움). 저장소의 마이그레이션 001~005를 PGlite에 적용해 실행했다.
+  ```
+  $ git log -1 --oneline && node tests/db/pglite-s4-review.mjs "$(pwd)"
+  9b4c3c6 feat(S4): DB 함수 21개(SECURITY DEFINER, search_path='')와 시작 뒤 잠금 트리거
+  빈 배열 {}    → 23514 new row for relation "qz_questions" violates check constraint "qz_questions_choices_chk"
+  선택지 3개     → P0001 BLOCKED:선택지는 4개이고 각각 1~200자여야 합니다
+  수정 빈 배열 → 23514 new row for relation "qz_questions" violates check constraint "qz_questions_choices_chk"
+  트랜잭션 시작(now()) = 2026-12-10T15:59:31.773Z
+  대회 시작(starts_at) = 2026-12-10T15:59:33.271Z
+  저장 시도 결과       = 1f8a660a-9dce-4390-8de9-1edf6f18423f
+  그 대회의 문항 수    = 1  (시작 뒤에 문항이 들어갔으면 1)
+  ```
+- **다. 고친 증거**
+  - DESIGN v0.9 3.5.1절 「시각 판정」, `db/migrations/006_review_hardening.sql`(Supabase `20261210160503`), CLAUDE.md 시각 판정 문장.
+  - PGlite(001~006): 같은 스크립트 → `빈 배열 {} → P0001 BLOCKED:선택지는 4개이고 각각 1~200자여야 합니다`, `저장 시도 결과 = P0001 BLOCKED:시작된 대회는 고칠 수 없습니다`, `그 대회의 문항 수 = 0`. 규칙 시험 `합계: PASS 128, FAIL 0`.
+  - Supabase(`authenticated` 역할 + 출제자1 클레임, 예외로 되돌림):
+  ```
+  ERROR: P0001: RESULT(되돌림): ① 빈 배열: P0001 BLOCKED:선택지는 4개이고 각각 1~200자여야 합니다
+   | ② now()=2026-12-10 16:05:16.518751+00 < starts_at=2026-12-10 16:05:17.529752+00 인 트랜잭션의 시작 뒤 저장: P0001 BLOCKED:시작된 대회는 고칠 수 없습니다 | 문항 수: 0
+  ```
