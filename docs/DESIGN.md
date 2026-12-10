@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.5 (2026-12-10) — v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
+- 판: v0.6 (2026-12-10) — S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
+- v0.5: v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
 - v0.4: v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
 - v0.3: v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
 - v0.2: v0.1(커밋 `43dbbc0`)에 사용자 결정 5건 반영: Supabase 새 프로젝트, 근거 문장 최소 길이 삭제, OpenRouter 무료 모델, 승인 20개 초과 유지, Node.js 설치 완료
@@ -86,7 +87,7 @@ erDiagram
 |---|---|---|
 | **id** | uuid | PK default gen_random_uuid() |
 | **setter_id** | uuid | NOT NULL, FK → qz_profiles(user_id) |
-| **title** | text | NOT NULL, 길이 1~100 |
+| **title** | text | NOT NULL, 길이 1~100, 앞뒤 공백 제거 |
 | **starts_at** | timestamptz | NOT NULL |
 | **ends_at** | timestamptz | NOT NULL, CHECK(ends_at − starts_at BETWEEN 6분 AND 24시간) |
 | created_at | timestamptz | default now() |
@@ -106,7 +107,7 @@ erDiagram
 | **id** | uuid | PK |
 | **contest_id** | uuid | NOT NULL, FK → qz_contests ON DELETE CASCADE |
 | **body** | text | NOT NULL, 길이 1~1,000 |
-| **choices** | text[] | NOT NULL, CHECK(array_length = 4), 각 원소 1~200자 |
+| **choices** | text[] | NOT NULL, CHECK(1차원, 길이 4), 각 원소 1~200자(NULL 금지) |
 | **correct_choice** | smallint | NOT NULL, CHECK 1~4 (섞기 전 번호) |
 | **approved** | boolean | NOT NULL default false |
 | criterion | text | NULL 허용(판단 기준) |
@@ -125,7 +126,7 @@ erDiagram
 | **player_id** | uuid | NOT NULL, FK → qz_profiles |
 | **started_at** | timestamptz | NOT NULL default now() |
 | **submitted_at** | timestamptz | NULL = 미제출 |
-| **score** | smallint | NULL = 미제출, 지각이면 0 |
+| **score** | smallint | NULL = 미제출, 0~20, 지각이면 0(CHECK `not is_late or score = 0`) |
 | is_late | boolean | NOT NULL default false |
 | leave_count | integer | NOT NULL default 0, CHECK ≥ 0 |
 | | | **UNIQUE(contest_id, player_id)** — 1회 응시(R-ATT-3, S-6) |
@@ -154,8 +155,8 @@ erDiagram
 | 열 | 형 |
 |---|---|
 | id | bigint identity PK |
-| user_id | uuid FK |
-| contest_id | uuid FK |
+| user_id | uuid NOT NULL, FK → qz_profiles ON DELETE CASCADE |
+| contest_id | uuid FK → qz_contests ON DELETE SET NULL(대회를 지워도 호출 기록은 사용자 한도에 남음) |
 | created_at | timestamptz default now() |
 | ok | boolean |
 
@@ -166,7 +167,7 @@ Supabase는 새 테이블에 `anon`, `authenticated`의 모든 권한을 기본�
 ```sql
 revoke all on qz_profiles, qz_contests, qz_contest_sources, qz_questions,
   qz_attempts, qz_attempt_questions, qz_responses, qz_ai_calls
-  from anon, authenticated;
+  from public, anon, authenticated;
 
 grant select on qz_contests to anon, authenticated;
 grant select on qz_profiles, qz_attempts, qz_attempt_questions, qz_responses to authenticated;
@@ -174,6 +175,7 @@ grant select on qz_profiles, qz_attempts, qz_attempt_questions, qz_responses to 
 grant select (id, contest_id, body, choices, approved, origin, created_at)
   on qz_questions to authenticated;
 -- qz_contest_sources, qz_ai_calls: 아무 권한도 주지 않음(출제자는 함수로만 읽음)
+revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 ```
 
 함수도 기본으로 `public`에 EXECUTE가 열리므로 회수한 뒤 필요한 역할에만 준다.
