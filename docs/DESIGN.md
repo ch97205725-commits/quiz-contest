@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.3 (2026-12-10) — v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
+- 판: v0.4 (2026-12-10) — v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
+- v0.3: v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
 - v0.2: v0.1(커밋 `43dbbc0`)에 사용자 결정 5건 반영: Supabase 새 프로젝트, 근거 문장 최소 길이 삭제, OpenRouter 무료 모델, 승인 20개 초과 유지, Node.js 설치 완료
 - 근거: `docs/PRD.md` v0.3, 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
 - 이 문서는 PRD의 요구를 **어떻게** 지킬지 정한다. 요구 ID(R-, F-, S-, N-)는 PRD를 가리킨다.
@@ -404,7 +405,11 @@ Next.js 서버 액션의 Origin 검사로 CSRF를 막는다. 출력은 React 이
   1. 로그인한 출제자, 본인 대회, 시작 전 확인.
   2. 자료는 **DB에 저장된 글**을 `qz_setter_source`로 읽는다(브라우저가 보낸 글을 믿지 않음). `ai-draft`를 누르면 먼저 화면의 `source-text`를 저장한 뒤 생성한다(자료를 저장하지 않고 눌러도 동작하게).
   3. 호출 제한: `qz_ai_calls`로 **사용자당 10분에 30회, 하루 200회**. 채점 1회와 출제자의 반복 시험은 걸리지 않고, 자동 대량 호출만 걸린다. 자료 길이는 20,000자까지.
+     - 「하루」는 **한국 시각 기준 오늘 0시부터** 센다. 「10분」은 지금부터 거꾸로 10분이다.
+     - 1~3번 검사(로그인·소유·시작 전·자료 길이·호출 제한)는 **모두 OpenRouter를 부르기 전에** 한다. 하나라도 걸리면 OpenRouter를 부르지 않는다.
+     - `qz_ai_calls`에는 **실제로 OpenRouter를 부를 때만** 1행을 넣는다(부르기 직전에 넣고, 끝나면 `ok`를 채움). 검사에 걸려 부르지 않은 요청은 기록하지 않는다. 그래서 호출 제한에 걸린 요청이 기록을 늘려 제한을 더 길게 만들지 않는다.
   4. OpenRouter `POST /api/v1/chat/completions`, 모델은 `OPENROUTER_MODEL`의 **무료 모델**(`…:free`), 시간 제한 45초(`AbortController`), Vercel 함수 `maxDuration = 60`. 무료 모델은 `response_format`을 지원하지 않을 수 있으므로, 응답 글에서 JSON 부분(코드 울타리 안 포함)을 꺼내 파싱한다.
+     - **요청 로그:** `fetch`를 부르기 바로 직전에 `console.info("[openrouter] request", { contestId, model })` 1줄을 남긴다(Vercel 함수 로그에 보임). 키, 자료 글, 사용자 메일은 로그에 남기지 않는다. 이 줄은 OpenRouter를 실제로 부를 때만 찍힌다. TEST-PLAN T-SEC-4는 이 줄이 없음으로 「OpenRouter를 부르지 않았음」을 확인한다.
   5. 응답을 zod로 검사: `{questions: [{body, choices[4], correct(1~4), criterion, evidence, evidence_source}]}`, 3~5개.
   6. 통과한 문항을 `qz_save_question(…, origin='ai')`로 **초안** 저장(자동 승인 없음).
   7. 결과: 「AI 초안 N개를 만들었습니다」 / 실패 → `result` 「실패: 사유. 아래 칸에 직접 입력하세요」 + 문항 입력 폼으로 스크롤(공고 2.5절 2번).
