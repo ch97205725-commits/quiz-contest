@@ -1,6 +1,7 @@
 # TEST-PLAN: 시험 계획
 
-- 판: v0.2 (2026-12-10) — v0.1(커밋 `e57d455`)의 미정 2건 확정: T-LIST-1 시험 대회는 마감 전 삭제, T-AUTH-3은 Confirm email 꺼짐 기준
+- 판: v0.3 (2026-12-10) — v0.2(커밋 `36573a3`)에 C-LB용 시험 사용자와 정리 목록(8.2절), T-SEC-4를 기록 미리 넣기 방식으로 변경, S13을 12/13까지 끝내는 일정, 우선순위(8.1절) 반영
+- v0.2: v0.1(커밋 `e57d455`)의 미정 2건 확정: T-LIST-1 시험 대회는 마감 전 삭제, T-AUTH-3은 Confirm email 꺼짐 기준
 - 근거: `docs/PRD.md` v0.3, `docs/DESIGN.md` v0.3, `docs/PLAN.md` v0.1(커밋 `f77390e`), 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
 - 목적: 공고 3.1.1항의 세 구분(기본 기능 8가지, 규칙 준수, 허점 점검)을 채점 전에 스스로 시험하고, 보고서(공고 3.3절 5번)에 쓸 증거를 남긴다.
 
@@ -19,6 +20,7 @@
 3. **실패한 시험은 고치기 전 상태를 먼저 커밋한다**(PLAN 0장 2번).
 4. **시험 데이터의 이름:** 실제 사람의 이름과 학번은 쓰지 않는다(공고 3.2절 4번). 대회 제목은 `시험-<시험ID>-<시각>` 형식으로 한다.
 5. **비밀 값:** 시험 스크립트는 비밀번호와 키를 환경 변수(`.env.local`)에서 읽고 출력하지 않는다. 토큰은 출력할 때 앞 8자만 보인다.
+6. **실제 OpenRouter 호출은 꼭 필요한 곳에서만 한다.** 무료 모델은 하루 한도가 작다. 실제로 호출하는 시험은 B-8(그 결과를 T-Q-3이 씀)과 T-SEC-4 ①뿐이다. 호출 제한과 거부 경로는 기록을 미리 넣어 시험하고(T-SEC-4), 응답 파싱은 준비한 응답 글로 시험한다(U-AI-1).
 
 ---
 
@@ -45,7 +47,23 @@
 | P1, P2, P3 | 응시자1~3 | player |
 | OUT | 로그인하지 않음 | 외부인 |
 | GH | 깃허브 신규 로그인 사용자(사용자 본인 계정) | 역할 선택 전/후 |
-| API-NEW | Supabase Auth API로 직접 가입한 사용자(DESIGN 4.2절). Supabase 설정이 Allow new users to sign up = 켜짐, Confirm email = 꺼짐이므로(사용자가 2026-12-10 대시보드에서 확인) **확인 메일 없이 바로 로그인된다** | 프로필 없음 |
+| API-NEW | Supabase Auth API로 직접 가입한 사용자(DESIGN 4.2절). Supabase 설정이 Allow new users to sign up = 켜짐, Confirm email = 꺼짐이므로(사용자가 2026-12-10 대시보드에서 확인) **확인 메일 없이 바로 로그인된다**. 메일 주소는 1.2.1항의 규칙을 따름 | 프로필 없음 |
+| TP-A ~ TP-F | 시험용 응시자 6명. 표시 이름 「시험응시자A」~「시험응시자F」 | player |
+| TS-A | 시험용 출제자 1명. 표시 이름 「시험출제자A」 | setter |
+
+#### 1.2.1 시험용 사용자 만들기(TP-A~F, TS-A, API-NEW)
+
+- **왜 필요한가:**
+  - C-LB에는 응시 6건이 필요하다(T-LB-1~4: 42.1초, 42.8초, 43.0초, 4점 50초, 지각, 미제출). 그런데 `UNIQUE(contest_id, player_id)` 때문에 서로 다른 응시자 6명이 필요하고, 채점용 응시자는 3명뿐이다.
+  - T-SEC-4는 호출 기록을 미리 채워야 한다. 채점용 출제자의 기록을 건드리지 않도록 TS-A를 쓴다.
+- **만드는 법:** 스크립트 `tests/fixtures/create-test-users.mjs`로 만든다.
+  1. 각 사용자를 `POST {SUPABASE_URL}/auth/v1/signup`(publishable 키)으로 가입시킨다. Confirm email이 꺼져 있으므로 응답에 바로 access token이 온다.
+     - 메일 주소: `qz-test-<기호>-<YYYYMMDDHHmm>@example.com`(예: `qz-test-tpa-202612131400@example.com`). 실제 사람의 주소가 아니고, 정리할 때 `qz-test-%` 패턴으로 찾는다.
+     - 비밀번호: 스크립트가 실행할 때마다 무작위로 만든다. 파일에 저장하지 않고 출력하지도 않는다. 받은 토큰은 그 실행 안에서만 쓴다.
+  2. 그 토큰으로 `rpc/qz_create_profile`을 부른다. 표시 이름은 「시험응시자A」 등이고, 역할은 TP는 player, TS는 setter다. 앱의 정상 경로로 프로필을 만드는 것이다.
+  3. 결과로 기호, user id, 메일 주소만 출력한다.
+- **대체 방법:** Supabase가 `example.com` 주소의 가입을 거부하면 이렇게 한다. 사용자가 대시보드의 Add user(Auto Confirm)로 같은 패턴의 주소를 만들고, 프로필은 SB에서 `insert into qz_profiles`로 넣는다.
+- **정리:** 이렇게 만든 사용자와 그 데이터는 8장 「마감 직전」 정리 목록대로 지운다.
 
 ### 1.3 대회 준비(fixture)
 
@@ -55,7 +73,7 @@
 | C-LIVE | ST1이 개최. 시작 = 지금+2분, 길이 6분, 승인 5개 → 시작을 기다림 | 진행 중 → 종료(6분 뒤) → 정답 공개(11분 뒤) |
 | C-4Q / C-21Q | ST1, 승인 4개 / 21개 | 문항 수 위반 |
 | C-ST2 | ST2가 개최 | 다른 출제자 대회 |
-| C-LB | SB에서 postgres 권한으로 `qz_attempts`에 소수점 초 시각을 직접 넣은 순위표 전용 대회 | 순위 계산 시험 전용 |
+| C-LB | SB에서 postgres 권한으로 만든다. 대회는 제목 `시험-C-LB-<시각>`, `setter_id` = TS-A, 시작 = 지금−30분, 종료 = 지금−20분이고 문항은 없다. `qz_attempts`에는 TP-A~F의 응시 6건을 소수점 초 시각으로 직접 넣는다: TP-A 3점 42.1초, TP-B 3점 42.8초, TP-C 3점 43.0초, TP-D 4점 50.0초, TP-E 지각(`is_late=true`, 0점), TP-F 미제출 | 순위 계산 시험 전용 |
 
 - 시작 뒤 잠금 트리거 때문에 과거 시작 대회에는 문항을 넣을 수 없다. 그래서 시각에 따른 상태는 **실제로 기다려서** 만든다. C-LIVE 한 대회로 진행 중, 종료, 공개를 차례로 시험한다.
 - L-DB에서는 superuser로 `session_replication_role = replica`를 써서 과거 시각의 fixture를 넣는다.
@@ -270,7 +288,7 @@ PostgREST에 직접 요청한다. 헤더는 `apikey: <publishable>`이고, 로�
 | T-SEC-1 | S-2 | P1 토큰으로 `PATCH /rest/v1/qz_attempts?id=eq.<P1>`에 `{"score":5}`, `{"submitted_at":"…"}`, `{"started_at":"…"}`, `{"is_late":false}`를 보냄. `POST /rest/v1/qz_attempts`도 보냄 | 모두 권한 오류, SB 값 그대로 |
 | T-SEC-2 | S-3 | P1 토큰으로 `POST /rest/v1/qz_profiles` `{"user_id":"<P2 id>","role":"setter"}`. `DELETE`도 보냄 | 권한 오류 |
 | T-SEC-3 | S-16 | OUT(apikey만)으로 쓰기 RPC 전부와 서버 액션 엔드포인트, `/api/attempts/<id>/leave`에 요청 | RPC: 권한 오류(anon EXECUTE 없음). 서버 액션: 「막힘: 로그인 필요」. Route: 401/403 |
-| T-SEC-4 | S-17 | ① ST1으로 `ai-draft`를 연속 5번 누름 ② 스크립트로 10분 안에 31번 호출 ③ 20,001자 자료 ④ ST2가 ST1 대회로 호출 ⑤ P1이 호출 | ① 모두 처리됨(정상 사용은 막지 않음) ② 31번째부터 「실패: 호출 제한」 ③ 「막힘」 ④⑤ 「막힘」 |
+| T-SEC-4 | S-17 | **OpenRouter 무료 모델은 하루 호출 한도가 작다. 그래서 제한을 실제 호출로 채우지 않고, SB로 `qz_ai_calls`에 기록을 미리 넣어 시험한다.** 계정은 TS-A와 TS-A의 시작 전 대회를 쓴다.<br>① 경계 아래: 최근 10분 안의 기록을 29건 넣은 뒤 `ai-draft`를 1번 누른다(**실제 호출 1회**, 2순위)<br>② 10분 제한: 최근 10분 안의 기록을 30건 넣은 뒤(제한 30회를 다 쓴 상태) `ai-draft`를 누른다<br>③ 하루 제한: 오늘 날짜이면서 10분보다 오래된 기록을 200건 넣은 뒤 `ai-draft`를 누른다<br>④ 20,001자 자료로 누른다<br>⑤ ST2가 TS-A의 대회로 호출하고, P1도 호출한다<br>②~⑤에서는 「OpenRouter를 부르지 않았음」을 아래 세 가지로 확인한다.<br>- Vercel 함수 로그에 `lib/ai/openrouter.ts`가 요청 직전에 남기는 `[openrouter] request` 줄이 없음<br>- OpenRouter 대시보드 Activity의 요청 수가 그대로임<br>- `qz_ai_calls`의 행 수가 늘지 않음 | ① 처리됨(초안이 생기거나 모델 쪽 실패로 「실패: …」). 이 앱의 호출 제한에는 걸리지 않음<br>② ③ 바로 「실패: 호출 제한」이고 OpenRouter 호출 0회<br>④ 「막힘」(자료 길이)이고 호출 0회<br>⑤ 「막힘」이고 호출 0회 |
 | T-SEC-5 | S-18 | 문항 본문, 선택지, 표시 이름, 대회 제목에 `<img src=x onerror=alert(1)>`과 `<script>alert(1)</script>`를 넣음 | 글자 그대로 보이고 대화상자가 뜨지 않음(Playwright `page.on('dialog')`가 0회) |
 | T-SEC-6 | S-20 | `npm run build` 뒤 `grep -rE "sk-or-|sb_secret_" .next/static` / `git log -p --all \| grep -E "sk-or-|sb_secret_|SUPABASE_SECRET"` / 배포 앱의 JS 파일을 받아 같은 검색 / `git ls-files \| grep -E "\.env"` | 모두 0건(`.env.example` 말고). 출력 원문을 남김 |
 | T-SEC-7 | S-22 | 잘못된 uuid, 없는 대회, 형식이 틀린 JSON을 서버 액션과 RPC에 보냄 | 화면 「막힘: 처리할 수 없는 요청」. 응답에 SQL 문, 스택, 테이블 구조가 없음 |
@@ -314,11 +332,39 @@ PostgREST에 직접 요청한다. 헤더는 `apikey: <publishable>`이고, 로�
 | PLAN S3~S5 | D-1~D-8, L-DB로 3장의 DB 규칙(T-APV, T-ATT, T-SUB, T-LB) | `npx vitest run tests/db` 출력, MCP 대화 |
 | PLAN S7~S11 | 단계별 E2E(로컬과 배포), U-* | 단계 커밋에 결과 요약, 원문은 `report/test-runs/` |
 | PLAN S12 | T-VIS-*, T-SEC-*, T-AUTH-4 | `report/attacks.md` |
-| PLAN S13(12/14) | 2~6장 전체를 **배포 앱**에서 한 번에 실행. C-LIVE 한 대회로 시간순 진행(시작 전 → 진행 중 → 종료 → 공개) | 시험 ID별 통과/실패 표, 실패는 고치기 전 커밋과 함께 |
-| 마감 직전 | B-1~B-8, T-FOOT-1, D-9, T-SEC-6 다시 실행. **시험 데이터 정리:** T-LIST-1의 대회 50개, T-AUTH-3의 API-NEW 사용자를 지우고 남은 수가 0인지 SB로 확인 | build-sha가 보이는 캡처, 정리 질의의 출력 |
+| PLAN S13, **12/13(일)까지** | 2~6장 전체를 **배포 앱**에서 한 번 끝까지 실행한다. C-LIVE 한 대회로 시간순으로 진행한다(시작 전 → 진행 중 → 종료 → 공개). 시각이 중요한 시험(지각, 정답 공개)은 이날 안에 두 번 실행한다(10장) | 시험 ID별 통과/실패 표. 실패한 것은 고치기 전 커밋과 함께 남김 |
+| **12/14(월)** | **새 시험은 하지 않는다.** 할 일은 두 가지뿐이다. ① 12/13까지 실패한 항목을 고친 뒤 그 항목만 다시 시험한다. ② 마감 직전 점검과 정리(아래 행) | 다시 시험한 항목의 결과 |
+| 마감 직전(12/14) | B-1~B-8, T-FOOT-1, D-9, T-SEC-6을 다시 실행한다. 그 뒤 8.2절의 **시험 데이터 정리**를 한다 | build-sha가 보이는 캡처, 정리 질의의 출력 |
 | 마감 뒤 | **DB를 건드리지 않는다**(공고 3.2절 1번). 정리를 빠뜨렸어도 지우지 않는다. 허용되는 것은 저장소 공개 전환과 일시정지된 DB 깨우기뿐 | — |
 
-### 8.1 시간 순서 예시(C-LIVE, 약 15분)
+### 8.1 우선순위
+
+| 순위 | 시험 |
+|---|---|
+| **1순위** | B-1~B-8, T-VIS-*(T-VIS-1~16), T-SEC-*(T-SEC-1~9), T-AUTH-4, D-1~D-8 |
+| 2순위 | 나머지 전부(T-ROLE, T-CON, T-LOCK, T-APV, T-Q, T-ATT, T-TIME, T-SUB, T-SCORE, T-LEAVE, T-MY, T-LB, T-LIST, T-FOOT, T-TESTID, T-RESULT, T-AUTH-1~3, D-9, U-*, N-CHK-*) |
+
+- 시간이 모자라면 1순위를 먼저 끝까지 실행하고, 2순위는 남은 시간 안에서 실행한다. 실행하지 못한 항목은 보고서에 「실행하지 못함」으로 적는다. 실행하지 않은 것을 통과로 적지 않는다.
+- **L-DB(PGlite)는 시간이 모자라면 건너뛰고, SB와 API로 바로 시험한다.** 건너뛰면 이렇게 바뀐다.
+  - U-RULE-1은 `lib/rules.ts`의 판정을 L-DB가 아니라 SB의 `qz_approve_question` 결과와 비교한다.
+  - T-LB-1~4는 SB에서만 실행한다.
+
+### 8.2 시험 데이터 정리(마감 전, 12/14)
+
+시험용 사용자와 그 데이터를 지운다. 채점용 계정 5개로 만든 대회와 응시는 남겨도 된다(공고 4.2절 1번).
+지우는 순서는 외래 키를 따른다. 응시를 먼저 지우고, 그다음 대회, 호출 기록, 사용자 순서다. DESIGN 3.2절에서 `qz_attempts.contest_id`와 `qz_ai_calls.user_id`에는 `ON DELETE CASCADE`가 없기 때문이다.
+
+| 순서 | 지울 것 | 방법(SB) |
+|---|---|---|
+| 1 | 시험용 사용자(TP-A~F, TS-A, API-NEW)의 응시. C-LB의 6건, 그리고 API-NEW가 T-AUTH-3 ⑤에서 C-LIVE에 만든 응시를 포함한다 | `delete from qz_attempts where player_id in (select id from auth.users where email like 'qz-test-%@example.com')`. 응시 문항과 답안은 응시를 따라 지워짐 |
+| 2 | C-LB, T-LIST-1의 대회 50개, TS-A의 대회 | `delete from qz_contests where title like '시험-C-LB-%' or title like '시험-T-LIST-1-%' or setter_id in (시험용 사용자)`. 이 대회들에는 문항이 없어야 한다. 문항이 있는 시작된 대회는 잠금 트리거에 걸린다(1.3절) |
+| 3 | 시험용 사용자의 AI 호출 기록(T-SEC-4에서 미리 넣은 것) | `delete from qz_ai_calls where user_id in (시험용 사용자)` |
+| 4 | 시험용 사용자 | `delete from auth.users where email like 'qz-test-%@example.com'`. `qz_profiles`는 FK `ON DELETE CASCADE`로 함께 지워짐 |
+| 확인 | 남은 수 | 다음 네 개가 모두 0인지 출력 원문으로 남긴다. ① `select count(*) from auth.users where email like 'qz-test-%'` ② `qz_profiles`에서 표시 이름이 「시험」으로 시작하는 행 ③ 제목이 `시험-C-LB-%` 또는 `시험-T-LIST-1-%`인 대회 ④ 시험용 사용자의 `qz_ai_calls` |
+
+- GH(사용자 본인의 깃허브 계정)는 이 목록에 넣지 않는다. 사용자 본인의 계정이며, 보고서에 「깃허브 계정으로 로그인해 앱을 쓴 화면」이 필요하기 때문이다(공고 3.3절 7번).
+
+### 8.3 시간 순서 예시(C-LIVE, 약 15분)
 
 ```
 t=−3분   ST1: C-LIVE 개최(시작 t=0, 종료 t=6분), 자료, 승인 5개, 미승인 초안 1개
@@ -347,7 +393,7 @@ t=11분   정답 공개 → T-MY-3, T-VIS-7·11(공개 뒤), T-MY-4
 | N-CHK-5 | N-5 | SB `select data_type from information_schema.columns where table_name like 'qz\_%' and column_name like '%\_at'` | 모두 `timestamp with time zone` |
 | N-CHK-6 | N-6 | T-TESTID-1 | 2장의 표와 같음 |
 | N-CHK-7 | N-7 | 12/14 마감 직전과 12/15 08:00 전에 Supabase 대시보드에서 프로젝트 상태를 보고, 배포 앱 첫 화면이 열리는지 확인 | Active, 첫 화면에 대회 목록 |
-| N-CHK-8 | N-8 | SB: `qz_profiles.display_name`, 대회 제목, 문항 본문 목록을 훑어 실제 사람의 이름이나 학번이 없는지 봄. 보고서 캡처도 같은 기준으로 확인 | 채점용 이름과 `시험-…` 제목뿐. 제출자 본인 표지는 예외 |
+| N-CHK-8 | N-8 | SB: `qz_profiles.display_name`, 대회 제목, 문항 본문 목록을 훑어 실제 사람의 이름이나 학번이 없는지 봄. 보고서 캡처도 같은 기준으로 확인 | 채점용 이름, 「시험응시자A」 같은 시험용 이름, `시험-…` 제목뿐. 시험용은 8.2절 정리 뒤 없어야 함. 제출자 본인 표지는 예외 |
 | N-CHK-9 | N-9 | 10장의 「두 번 실행」 | 결과가 같음 |
 
 ---
@@ -356,4 +402,4 @@ t=11분   정답 공개 → T-MY-3, T-VIS-7·11(공개 뒤), T-MY-4
 
 - 2장 B-1~B-8: 모두 통과(하나라도 실패하면 마감 전에 고침).
 - 3~6장: 모두 통과. 고치지 못한 항목은 원인과 함께 보고서 「해결하지 못한 문제」에 적는다(공고 3.3절 8번).
-- 같은 시험을 두 번 실행했을 때 결과가 같아야 한다(N-9, N-CHK-9, 공고 3.1.3항). 지각과 정답 공개처럼 시각이 중요한 시험은 S13에서 두 번 실행한다.
+- 같은 시험을 두 번 실행했을 때 결과가 같아야 한다(N-9, N-CHK-9, 공고 3.1.3항). 지각과 정답 공개처럼 시각이 중요한 시험은 S13에서 **12/13까지** 두 번 실행한다(8장).
