@@ -35,3 +35,6 @@ playwright-report/
 
 # Claude Code 개인 설정(커밋하지 않음)
 .claude/settings.local.json
+
+# Playwright MCP 스냅숏·캡처(제출용 캡처는 report/로 옮겨 커밋)
+.playwright-mcp/
