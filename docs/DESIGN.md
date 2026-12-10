@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.6 (2026-12-10) — S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
+- 판: v0.7 (2026-12-10) — S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
+- v0.6: S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
 - v0.5: v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
 - v0.4: v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
 - v0.3: v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
@@ -131,12 +132,16 @@ erDiagram
 | leave_count | integer | NOT NULL default 0, CHECK ≥ 0 |
 | | | **UNIQUE(contest_id, player_id)** — 1회 응시(R-ATT-3, S-6) |
 | | | CHECK(submitted_at IS NULL) = (score IS NULL) |
+| | | CHECK(NOT is_late OR coalesce(score, -1) = 0) — 지각이면 반드시 제출됐고 0점 |
+| | | CHECK(submitted_at IS NULL OR submitted_at >= started_at) |
+| | | UNIQUE(id, contest_id) — 배정 문항의 복합 FK 대상 |
 
 **qz_attempt_questions** (새 테이블: 응시마다 섞은 순서를 저장해 새로 고침에도 유지, R-ATT-4·5)
 | 열 | 형 | 제약 |
 |---|---|---|
 | attempt_id | uuid | FK → qz_attempts ON DELETE CASCADE |
-| question_id | uuid | FK → qz_questions |
+| contest_id | uuid | NOT NULL. FK(attempt_id, contest_id) → qz_attempts(id, contest_id), FK(question_id, contest_id) → qz_questions(id, contest_id) — **응시와 문항이 같은 대회일 때만 배정**(S-12, S-23). 함수에 결함이 있어도 다른 대회(특히 시작 전 대회)의 문항이 RLS ②로 새지 않게 한다 |
+| question_id | uuid | FK → qz_questions(`qz_questions`에 UNIQUE(id, contest_id)) |
 | position | smallint | 1부터, 보이는 순서 |
 | choice_order | smallint[] | 길이 4, {1,2,3,4}의 순열. 예: {3,1,4,2}는 화면 1번째에 원래 3번 선택지 |
 | | | PK(attempt_id, question_id), UNIQUE(attempt_id, position) |

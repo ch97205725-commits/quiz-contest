@@ -102,7 +102,9 @@
     - `pg_policies` 목록을 확인한다.
   - `qz_profiles` 5행의 role이 공고 4.2절 표와 같은지 본다.
 
-### S4. DB 함수와 트리거 — `db/migrations/003_functions.sql`, `004_lock_triggers.sql`
+### S4. DB 함수와 트리거 — `db/migrations/004_functions.sql`, `005_lock_triggers.sql`
+
+(`003_attempt_question_integrity.sql`은 S3 리뷰 반영으로 먼저 썼다. `report/cases.md` 사례 3)
 
 - **할 일:** DESIGN 3.5~3.8절의 함수 19개와 잠금 트리거를 만든다.
   - 함수마다 `security definer`, `set search_path = ''`를 붙인다.

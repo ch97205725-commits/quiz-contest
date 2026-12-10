@@ -42,3 +42,44 @@
   - 설치된 문서 `node_modules/next/dist/docs/app/api-reference/file-conventions/route-segment-config/index.md`의 버전 기록에도 같은 내용이 있다(v16.0.0: `dynamic`, `dynamicParams`, `revalidate`, `fetchCache`는 Cache Components를 켜면 제거됨).
 - **다. 고친 증거:** 커밋 `ecc9546`(DESIGN v0.5 4.3절). 판단은 아래와 같다. 고친 뒤 `force-dynamic` 없이 `npx next build`가 성공했다(같은 세션, HEAD `974f9ef`에서 probe 삭제 뒤 실행).
   - `cacheComponents`는 켜 둔다(데이터는 기본이 매 요청). 사용자별 데이터와 시각에는 `'use cache'`를 쓰지 않는다. 쿠키를 읽는 컴포넌트는 `<Suspense>` 안에 둔다.
+
+---
+
+## 사례 3. 응시에 다른 대회 문항을 배정해도 DB가 막지 않음(S3 마이그레이션)
+
+- **틀린 곳:** `db/migrations/001_tables.sql`의 `qz_attempt_questions`. 커밋 `53b99eb`(S3)에서 들어갔고, Supabase에는 `001_tables`(20261210124001)로 적용됐다. 배정한 문항이 그 응시의 대회 문항인지 묶는 제약이 없었다. 그래서 문항 RLS 정책 ②(승인됨 + 본인 응시에 배정됨)를 거치면, 다른 대회(시작 전 대회 포함)의 문항이 보일 수 있었다.
+- **찾은 사람:** 서브에이전트 `security-reviewer`(S3 검토, 코드 읽기만 함). 클로드가 아래와 같이 직접 실행해 확인했다.
+- **가. 틀렸다는 증거:** 커밋 `53b99eb`의 `db/migrations/001_tables.sql` 86~100행.
+  - 규칙을 알린 곳: 사용자가 PRD 수정 지시로 알린 문항 공개 범위. 커밋 `3a94a71`의 `docs/PRD.md` R-VIS-1, R-VIS-2(대회 시작 전, 응시하지 않은 응시자는 문항을 볼 수 없음), R-VIS-4, 보안 표 S-12, S-23.
+  - DESIGN 1장 1번 「DB가 최종 심판」, 즉 함수에 결함이 있어도 DB가 막는다는 원칙에도 어긋난다.
+- **나. 직접 확인한 증거:** 2026-12-10, 세션 이름: (사용자가 채움).
+  - PGlite에서 저장소의 마이그레이션을 그대로 적용하고, 관리자 권한으로 「함수 결함」을 흉내 냈다.
+  ```
+  $ git log -1 --oneline
+  53b99eb feat(S3): qz_ 테이블 8개·제약, 권한 회수·열 권한, RLS SELECT 정책, 채점용 프로필 시드
+  $ node s3-review.mjs <repo>
+  적용  001_tables.sql
+  적용  002_grants_rls.sql
+  --- 지적 1: 다른 대회 문항을 응시에 배정(관리자 권한, 함수 결함 가정)
+  허용  응시(진행중 대회)에 시작 전 대회 문항 배정
+  허용  [응시자 P1] 보이는 문항 [{"body":"시작 전 대회의 승인 문항"}]
+  --- 지적 5: 지각인데 점수 NULL, 제출이 시작보다 앞섬
+  허용  is_late=true, score=NULL
+  허용  submitted_at < started_at
+  ```
+- **다. 고친 증거:** `db/migrations/003_attempt_question_integrity.sql`(Supabase `20261210124436`)과 DESIGN v0.7. 고친 커밋은 이 기록과 같은 커밋이다.
+  - 같은 스크립트를 다시 실행한 결과:
+  ```
+  거부  응시(진행중 대회)에 시작 전 대회 문항 배정: … violates foreign key constraint "qz_attempt_questions_question_contest_fk"
+  거부  contest_id를 문항 쪽 대회로 속여 배정: … violates foreign key constraint "qz_attempt_questions_attempt_contest_fk"
+  허용  [응시자 P1] 보이는 문항            (0행)
+  거부  is_late=true, score=NULL: … violates check constraint "qz_attempts_late_score_chk"
+  거부  submitted_at < started_at: … violates check constraint "qz_attempts_submitted_after_start_chk"
+  ```
+  - Supabase에서도 MCP `execute_sql`로 시험 데이터를 넣어 시도한 뒤 예외로 되돌렸다.
+  ```
+  ERROR: P0001: RESULT(되돌림): ① … violates foreign key constraint "qz_attempt_questions_question_contest_fk"
+   | ② … violates foreign key constraint "qz_attempt_questions_attempt_contest_fk"
+   | ③ new row for relation "qz_attempts" violates check constraint "qz_attempts_late_score_chk"
+  ```
+  - 그 뒤 `contests=0, attempts=0`을 확인했다.

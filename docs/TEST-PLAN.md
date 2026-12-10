@@ -352,11 +352,11 @@ PostgREST에 직접 요청한다. 헤더는 `apikey: <publishable>`이고, 로�
 ### 8.2 시험 데이터 정리(마감 전, 12/14)
 
 시험용 사용자와 그 데이터를 지운다. 채점용 계정 5개로 만든 대회와 응시는 남겨도 된다(공고 4.2절 1번).
-지우는 순서는 외래 키를 따른다. 응시를 먼저 지우고, 그다음 대회, 호출 기록, 사용자 순서다. DESIGN 3.2절에서 `qz_attempts.contest_id`와 `qz_ai_calls.user_id`에는 `ON DELETE CASCADE`가 없기 때문이다.
+지우는 순서는 외래 키를 따른다. 응시를 먼저 지우고, 그다음 대회, 호출 기록, 사용자 순서다. DESIGN 3.2절에서 `qz_attempts.contest_id`에는 `ON DELETE CASCADE`가 없기 때문이다. `qz_ai_calls.user_id`는 프로필을 따라 지워지므로(CASCADE) 3번은 확인용으로 먼저 지워 둔다.
 
 | 순서 | 지울 것 | 방법(SB) |
 |---|---|---|
-| 1 | 시험용 사용자(TP-A~F, TS-A, API-NEW)의 응시. C-LB의 6건, 그리고 API-NEW가 T-AUTH-3 ⑤에서 C-LIVE에 만든 응시를 포함한다 | `delete from qz_attempts where player_id in (select id from auth.users where email like 'qz-test-%@example.com')`. 응시 문항과 답안은 응시를 따라 지워짐 |
+| 1 | 시험용 사용자(TP-A~F, TS-A, API-NEW)의 응시, 그리고 2번에서 지울 대회에 들어 있는 **모든** 응시(채점용 응시자가 TS-A의 대회에 응시했을 수 있음). C-LB의 6건, API-NEW가 T-AUTH-3 ⑤에서 C-LIVE에 만든 응시를 포함한다 | `delete from qz_attempts where player_id in (select id from auth.users where email like 'qz-test-%@example.com') or contest_id in (2번의 대회)`. 응시 문항과 답안은 응시를 따라 지워짐 |
 | 2 | C-LB, T-LIST-1의 대회 50개, TS-A의 대회 | `delete from qz_contests where title like '시험-C-LB-%' or title like '시험-T-LIST-1-%' or setter_id in (시험용 사용자)`. 이 대회들에는 문항이 없어야 한다. 문항이 있는 시작된 대회는 잠금 트리거에 걸린다(1.3절) |
 | 3 | 시험용 사용자의 AI 호출 기록(T-SEC-4에서 미리 넣은 것) | `delete from qz_ai_calls where user_id in (시험용 사용자)` |
 | 4 | 시험용 사용자 | `delete from auth.users where email like 'qz-test-%@example.com'`. `qz_profiles`는 FK `ON DELETE CASCADE`로 함께 지워짐 |
