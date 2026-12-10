@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.4 (2026-12-10) — v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
+- 판: v0.5 (2026-12-10) — v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
+- v0.4: v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
 - v0.3: v0.2(커밋 `a9a0383`)의 순위표 SQL 오류(window ORDER BY에서 별명 사용) 수정, 가입 설정 끄지 않음, 이탈 기록 Route Handler의 Origin 검사(S-26) 추가
 - v0.2: v0.1(커밋 `43dbbc0`)에 사용자 결정 5건 반영: Supabase 새 프로젝트, 근거 문장 최소 길이 삭제, OpenRouter 무료 모델, 승인 20개 초과 유지, Node.js 설치 완료
 - 근거: `docs/PRD.md` v0.3, 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
@@ -321,7 +322,12 @@ tests/                       단위·E2E·직접 요청 공격 시험
 
 ### 4.3 화면별 설계
 
-모든 쪽은 요청마다 새로 그린다(`dynamic = 'force-dynamic'`). 사용자별 데이터와 시각이 캐시되면 규칙이 깨지기 때문이다.
+사용자별 데이터와 시각은 요청마다 새로 읽는다. 캐시되면 규칙이 깨지기 때문이다.
+이 프로젝트는 Next.js 16.5이고 `cacheComponents: true`를 켠다(뼈대 기본값). 이 설정에서 지킬 것은 다음과 같다.
+- **데이터 읽기는 기본이 매 요청이다.** `'use cache'`를 붙인 곳만 캐시된다. 그래서 사용자별 데이터, 시각, 대회 상태, 순위표, 정답 공개 판정에는 `'use cache'`를 **쓰지 않는다**.
+- 쿠키(세션)나 DB를 읽는 서버 컴포넌트는 `<Suspense>` 안에 둔다. 정적 껍데기(하단 표지 등)는 미리 그려지고, 데이터 부분은 요청 때 그려진다.
+- `export const dynamic`, `revalidate`, `fetchCache` 같은 옛 route segment config는 이 설정에서 빌드 오류가 난다. 그래서 쓰지 않는다(근거: `report/cases.md` 사례 2).
+- 페이지를 옮겨 다닐 때 이전 화면이 React `<Activity>`로 숨겨진 채 남을 수 있다(`node_modules/next/dist/docs/app/api-reference/config/next-config-js/cacheComponents.md`). 응시 화면의 이탈 감지는 effect가 정리되고 다시 만들어지는 것을 전제로 짠다(4.4절).
 각 화면에 `result` 영역은 **1개만** 두고(`aria-live`), 마지막 동작의 결과만 보인다.
 
 #### 첫 화면 `/`
