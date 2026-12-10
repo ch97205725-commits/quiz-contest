@@ -106,7 +106,7 @@
 
 (`003_attempt_question_integrity.sql`은 S3 리뷰 반영으로 먼저 썼다. `report/cases.md` 사례 3)
 
-- **할 일:** DESIGN 3.5~3.8절의 함수 19개와 잠금 트리거를 만든다.
+- **할 일:** DESIGN 3.5~3.8절의 함수 21개(v0.8에서 AI 호출 기록 함수 2개를 더함, 사례 4)와 잠금 트리거를 만든다.
   - 함수마다 `security definer`, `set search_path = ''`를 붙인다.
   - `revoke execute ... from public, anon, authenticated` 뒤에 필요한 역할에만 EXECUTE를 다시 준다.
 - **완료 조건(MCP로 확인)**

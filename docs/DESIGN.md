@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.7 (2026-12-10) — S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
+- 판: v0.8 (2026-12-11) — 3.5절에 AI 호출 기록 함수 `qz_ai_begin`, `qz_ai_finish`를 더함(함수 19개 → 21개). v0.7까지는 5장이 `qz_ai_calls`에 기록한다고 하면서 3.3절은 권한을 주지 않고 쓰는 함수도 없어, 앱이 호출 제한을 셀 수 없었다(`report/cases.md` 사례 4). 3.5.1절에 S4 함수의 인자·반환 형식과 막힘 문구를 정함
+- v0.7 (2026-12-10): S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
 - v0.6: S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
 - v0.5: v0.4(커밋 `694e92d`) 4.3절의 `force-dynamic`이 Next.js 16.5 + `cacheComponents`에서 빌드 오류가 나는 것을 확인하고 고침(`report/cases.md` 사례 2)
 - v0.4: v0.3(커밋 `ace0b13`)에 TEST-PLAN v0.3(커밋 `f55a6ce`) T-SEC-4에 맞춰 5장 3·4번 보완: 「하루」의 기준, 검사 순서, 호출 기록 시점, `[openrouter] request` 로그 줄
@@ -231,6 +232,21 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 | `qz_record_leave(attempt_id)` | authenticated | 본인 응시, 미제출 | leave_count = leave_count + 1, 새 값 반환(R-LEAVE-1, S-14) |
 | `qz_my_answers(contest_id)` | authenticated | 본인 응시가 제출됨 | 점수, 지각 여부, 문항별(보인 순서) 본문·내 선택. **now() ≥ ends_at + 5분일 때만** 정답 선택지 추가(R-MY-1·2, R-VIS-6) |
 | `qz_leaderboard(contest_id)` | anon, authenticated | 없음 | 3.8절 |
+| `qz_ai_begin(contest_id)` | authenticated | 본인 대회, 시작 전, 자료 저장됨(1~20,000자), **호출 제한**(10분 안 30회 미만, 한국 시각 오늘 0시부터 200회 미만) | `qz_ai_calls`에 1행(`ok` = NULL)을 넣고 그 id를 돌려준다. 서버는 이 함수가 통과한 뒤에만 OpenRouter를 부른다(5장 3번). 같은 사용자의 동시 요청은 프로필 행을 `for update`로 잠가 차례로 센다 |
+| `qz_ai_finish(call_id, ok)` | authenticated | 본인 기록, `ok`가 아직 NULL | `ok`를 채운다 |
+
+#### 3.5.1 S4 함수의 세부 형식
+
+- **막힘 문구:** `BLOCKED:<사유>`의 사유는 화면에 「막힘: 사유」로 그대로 보이므로 한국어로 쓴다. 시험이 기대하는 문구: 두 번째 제출은 `BLOCKED:이미 냈음`(TEST-PLAN T-SUB-1). AI 호출 제한은 `BLOCKED:호출 제한(…)`이며, AI 서버 액션은 이것을 「실패: 호출 제한 …」으로 바꾼다(5장 7번).
+- **로그인·역할:** `auth.uid()`가 NULL이면 `BLOCKED:로그인이 필요합니다`, 프로필이 없으면 `BLOCKED:역할을 먼저 고르세요`(R-ROLE-3).
+- **문항 입력 검사:** `qz_save_question`·`qz_update_question`은 본문 1~1,000자, 선택지가 정확히 4개이고 각 1~200자, 정답 1~4를 막힘 문구로 먼저 검사한다(제약 오류가 「실패」로 보이지 않게). 판단 기준·근거 문장·근거의 출처는 앞뒤 공백을 빼고 빈 글이면 NULL로 저장한다.
+- **`qz_contest_status` 반환(1행):** `approved_count`, `status`(`scheduled`/`running`/`ended`), `starts_at`, `ends_at`, `reveal_at`(= ends_at + 5분), `db_now`, `my_role`, `my_attempt_id`, `my_state`(NULL/`in_progress`/`submitted`/`late`). 로그인하지 않았으면 `my_` 열은 NULL. 대회가 없으면 `BLOCKED:대회가 없습니다`.
+- **`qz_start_attempt` 반환:** 새 응시 id. 문항 순서는 `order by random()`, 선택지 순서는 `{1,2,3,4}`를 `random()`으로 섞은 배열. 동시에 두 번 불러도 UNIQUE(contest_id, player_id)가 하나만 남기고, 진 쪽은 `BLOCKED:이미 응시했습니다`.
+- **`qz_attempt_view` 반환(jsonb):** `{attempt_id, contest_id, started_at, deadline_at(= started_at + 300초), db_now, submitted, is_late, leave_count, questions: [{question_id, position, body, choices: [{no(섞기 전 번호), text}] (보이는 순서)}]}`. 정답 관련 값은 없다.
+- **`qz_submit_attempt(attempt_id, answers)`의 `answers`:** `[{"question_id": uuid, "choice": 1~4}, …]` 배열. 답하지 않은 문항은 빼도 된다(0개도 허용). 배열이 아니거나, 그 응시에 배정되지 않은 문항, 같은 문항 두 번, 1~4 밖의 choice는 `BLOCKED`이고 아무것도 저장하지 않는다(T-SUB-2). 반환: `{kind: 'submitted'|'late', score}`.
+- **`qz_my_answers` 반환(jsonb):** `{attempt_id, score, is_late, elapsed(정수 초), revealed, reveal_at, rows: [{position, question_id, body, choices(섞기 전 순서), my_choice(섞기 전 번호, 답 안 했으면 NULL), correct_choice}]}`. `correct_choice` 키는 `revealed`(now() ≥ ends_at + 5분)일 때만 넣는다. 판단 기준·근거·출처는 넣지 않는다(T-VIS-11).
+- **`qz_record_leave` 반환:** 새 `leave_count`(정수).
+- **잠금 트리거와 정리:** 트리거는 `qz_questions`·`qz_contest_sources`의 INSERT/UPDATE/DELETE와 `qz_contests`의 UPDATE에서 그 대회의 `starts_at ≤ now()`이면 `BLOCKED:시작된 대회는 고칠 수 없습니다`를 낸다. 대회 행이 이미 지워진 경우(대회 삭제에 따른 CASCADE)에는 대회를 찾을 수 없으므로 막지 않는다. 대회 삭제 경로는 앱에 없고 관리자 정리(TEST-PLAN 8.2절)에서만 쓴다.
 
 `qz_attempts`의 `score`, `submitted_at`, `started_at`, `is_late`를 바꾸는 경로는 `qz_start_attempt`, `qz_submit_attempt` 두 함수뿐이다(R-IMM-1, S-2).
 
@@ -417,7 +433,7 @@ Next.js 서버 액션의 Origin 검사로 CSRF를 막는다. 출력은 React 이
 - 서버 액션 `generateDrafts(contestId)`:
   1. 로그인한 출제자, 본인 대회, 시작 전 확인.
   2. 자료는 **DB에 저장된 글**을 `qz_setter_source`로 읽는다(브라우저가 보낸 글을 믿지 않음). `ai-draft`를 누르면 먼저 화면의 `source-text`를 저장한 뒤 생성한다(자료를 저장하지 않고 눌러도 동작하게).
-  3. 호출 제한: `qz_ai_calls`로 **사용자당 10분에 30회, 하루 200회**. 채점 1회와 출제자의 반복 시험은 걸리지 않고, 자동 대량 호출만 걸린다. 자료 길이는 20,000자까지.
+  3. 호출 제한: `qz_ai_calls`로 **사용자당 10분에 30회, 하루 200회**. 검사와 기록은 DB 함수 `qz_ai_begin`이 한 번에 하고, 끝나면 `qz_ai_finish`로 결과를 채운다(3.5절. 앱은 `qz_ai_calls`에 직접 쓰지 못한다). 채점 1회와 출제자의 반복 시험은 걸리지 않고, 자동 대량 호출만 걸린다. 자료 길이는 20,000자까지.
      - 「하루」는 **한국 시각 기준 오늘 0시부터** 센다. 「10분」은 지금부터 거꾸로 10분이다.
      - 1~3번 검사(로그인·소유·시작 전·자료 길이·호출 제한)는 **모두 OpenRouter를 부르기 전에** 한다. 하나라도 걸리면 OpenRouter를 부르지 않는다.
      - `qz_ai_calls`에는 **실제로 OpenRouter를 부를 때만** 1행을 넣는다(부르기 직전에 넣고, 끝나면 `ok`를 채움). 검사에 걸려 부르지 않은 요청은 기록하지 않는다. 그래서 호출 제한에 걸린 요청이 기록을 늘려 제한을 더 길게 만들지 않는다.
