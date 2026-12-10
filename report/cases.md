@@ -40,5 +40,5 @@
   Error: Route segment config "dynamic" is not compatible with `nextConfig.cacheComponents`. Please remove it. …
   ```
   - 설치된 문서 `node_modules/next/dist/docs/app/api-reference/file-conventions/route-segment-config/index.md`의 버전 기록에도 같은 내용이 있다(v16.0.0: `dynamic`, `dynamicParams`, `revalidate`, `fetchCache`는 Cache Components를 켜면 제거됨).
-- **다. 고친 증거:** 아래 판단에 따라 DESIGN 4.3절을 고친 커밋(이 파일 다음 커밋, 번호는 커밋 뒤 채움).
+- **다. 고친 증거:** 커밋 `ecc9546`(DESIGN v0.5 4.3절). 판단은 아래와 같다. 고친 뒤 `force-dynamic` 없이 `npx next build`가 성공했다(같은 세션, HEAD `974f9ef`에서 probe 삭제 뒤 실행).
   - `cacheComponents`는 켜 둔다(데이터는 기본이 매 요청). 사용자별 데이터와 시각에는 `'use cache'`를 쓰지 않는다. 쿠키를 읽는 컴포넌트는 `<Suspense>` 안에 둔다.

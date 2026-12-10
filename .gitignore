@@ -32,3 +32,6 @@ Thumbs.db
 # Playwright 결과
 test-results/
 playwright-report/
+
+# Claude Code 개인 설정(커밋하지 않음)
+.claude/settings.local.json
