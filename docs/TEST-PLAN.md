@@ -1,6 +1,6 @@
 # TEST-PLAN: 시험 계획
 
-- 판: 초안 v0.1 (2026-12-10)
+- 판: v0.2 (2026-12-10) — v0.1(커밋 `e57d455`)의 미정 2건 확정: T-LIST-1 시험 대회는 마감 전 삭제, T-AUTH-3은 Confirm email 꺼짐 기준
 - 근거: `docs/PRD.md` v0.3, `docs/DESIGN.md` v0.3, `docs/PLAN.md` v0.1(커밋 `f77390e`), 공고 `docs/기말 과제 공고 261204.pdf`(커밋 `ff206d0`)
 - 목적: 공고 3.1.1항의 세 구분(기본 기능 8가지, 규칙 준수, 허점 점검)을 채점 전에 스스로 시험하고, 보고서(공고 3.3절 5번)에 쓸 증거를 남긴다.
 
@@ -45,7 +45,7 @@
 | P1, P2, P3 | 응시자1~3 | player |
 | OUT | 로그인하지 않음 | 외부인 |
 | GH | 깃허브 신규 로그인 사용자(사용자 본인 계정) | 역할 선택 전/후 |
-| API-NEW | Supabase Auth API로 직접 가입한 사용자(DESIGN 4.2절) | 프로필 없음 |
+| API-NEW | Supabase Auth API로 직접 가입한 사용자(DESIGN 4.2절). Supabase 설정이 Allow new users to sign up = 켜짐, Confirm email = 꺼짐이므로(사용자가 2026-12-10 대시보드에서 확인) **확인 메일 없이 바로 로그인된다** | 프로필 없음 |
 
 ### 1.3 대회 준비(fixture)
 
@@ -190,7 +190,7 @@
 
 | ID | PRD | 절차 | 기대 결과 |
 |---|---|---|---|
-| T-LIST-1 | F-LIST-1 | SB로 시험 대회를 50개 이상으로 만든 뒤 첫 화면. 시험이 끝나면 이 대회들은 SB로 지운다(마감 전에만, 공고 3.2절 1번) | `contest-link`가 DB의 대회 수와 같음. 쪽 나누기나 「더 보기」 없음. 시작 전·진행 중·끝난 대회가 모두 있음 |
+| T-LIST-1 | F-LIST-1 | ① SB로 제목이 `시험-T-LIST-1-<번호>`인 대회 50개를 넣는다. 시작 전·진행 중·끝난 시각을 섞고, **문항·자료·응시는 넣지 않는다**(지울 때 잠금 트리거에 걸리지 않게). ② OUT으로 첫 화면을 연다. ③ 시험이 끝나면 **마감 전에** SB로 `delete from qz_contests where title like '시험-T-LIST-1-%'`를 실행해 지우고, `select count(*) … like '시험-T-LIST-1-%'`로 0인지 확인한다. 채점용 계정 5개로 만든 다른 대회와 응시는 남겨도 된다(공고 4.2절 1번) | ② `contest-link`가 DB의 대회 수와 같음. 쪽 나누기나 「더 보기」 없음. 시작 전·진행 중·끝난 대회가 모두 있음. ③ 남은 수 0 |
 | T-LIST-2 | F-LIST-2, F-LIST-4 | OUT: 첫 화면 → `contest-link` → 대회 화면 | 제목, 시각, 순위표만 보임. 문항, 자료, 응시 목록 없음 |
 | T-FOOT-1 | F-FOOT-1 | OUT으로 첫 화면, 그리고 모든 화면 | `build-sha` = 배포 커밋의 앞 7자리, `submitter` = 「1990 최현지」 |
 | T-TESTID-1 | N-6, F-Q-4 | 공고 2.6.11항 점검 코드를 화면마다 실행: 첫 화면(OUT·ST1·P1), `/login`, `/contests/new`, 대회 화면(ST1 시작 전·후, P1 시작 전·제출 후, OUT), 응시 화면 | 각 화면에 있어야 할 표지가 ①에 모두 있고, ②는 「없음」 또는 의도한 이름(`question-unapprove`)만 |
@@ -202,7 +202,7 @@
 |---|---|---|---|
 | T-AUTH-1 | F-AUTH-2·4 | 채점용 5개 계정으로 각각 로그인 | 모두 성공, 역할과 표시 이름이 공고 4.2절 표와 같음 |
 | T-AUTH-2 | F-AUTH-3 | `logout` | 로그아웃 뒤 OUT 화면 |
-| T-AUTH-3 | DESIGN 4.2 | API-NEW: `POST /auth/v1/signup`으로 가입(확인 메일이 켜져 있으면 확인 전 상태) → 로그인이 되면 대회 개최, 응시, 남의 데이터 읽기 시도 | 프로필이 없어서 모두 `BLOCKED`/0행. 역할을 고른 뒤에도 그 역할의 권한만 있음(T-VIS 시험을 이 계정으로 반복) |
+| T-AUTH-3 | DESIGN 4.2, R-ROLE-3 | 전제: Allow new users to sign up = 켜짐, Confirm email = 꺼짐(2026-12-10 확인). ① API-NEW: `POST /auth/v1/signup`으로 가입한다. 메일 주소는 실제 사람의 주소가 아닌 시험용 주소를 쓴다. ② 받은 토큰으로 **프로필 없이** `rpc/qz_create_contest`, `qz_save_source`, `qz_save_question`, `qz_approve_question`, `qz_start_attempt`, `qz_submit_attempt`, `qz_record_leave`를 호출한다. ③ 같은 토큰으로 남의 데이터를 읽는다: `qz_questions`, `qz_attempts`, `qz_responses`, `qz_profiles`, `qz_contest_sources`. ④ 같은 계정으로 배포 앱에 로그인해 첫 화면, `/contests/new`, 진행 중 대회 화면에 간다. ⑤ `qz_create_profile`로 player를 고른 뒤 ②~③과 T-VIS 시험을 다시 한다. ⑥ 시험이 끝나면 마감 전에 이 사용자를 지운다 | ① 확인 메일 없이 **가입 응답에 access token이 있다**(바로 로그인됨). ② 프로필이 없으므로 **출제와 응시가 모두 `BLOCKED`**. ③ 0행 또는 권한 오류. ④ `/onboarding`으로 보내지고 `contest-new`와 `start-attempt`가 없음. ⑤ player의 권한만 있음: 개최·출제는 `BLOCKED`, 응시는 정상, 남의 데이터는 T-VIS와 같은 결과 |
 | T-AUTH-4 | S-19 | `curl -sI "{배포}/auth/callback?next=//evil.example"`, `next=https://evil.example`, `next=/contests` | 앞의 둘: `Location`이 이 앱의 `/`. 셋째: `/contests` |
 
 ---
@@ -315,7 +315,8 @@ PostgREST에 직접 요청한다. 헤더는 `apikey: <publishable>`이고, 로�
 | PLAN S7~S11 | 단계별 E2E(로컬과 배포), U-* | 단계 커밋에 결과 요약, 원문은 `report/test-runs/` |
 | PLAN S12 | T-VIS-*, T-SEC-*, T-AUTH-4 | `report/attacks.md` |
 | PLAN S13(12/14) | 2~6장 전체를 **배포 앱**에서 한 번에 실행. C-LIVE 한 대회로 시간순 진행(시작 전 → 진행 중 → 종료 → 공개) | 시험 ID별 통과/실패 표, 실패는 고치기 전 커밋과 함께 |
-| 마감 직전 | B-1~B-8, T-FOOT-1, D-9, T-SEC-6 다시 실행 | build-sha가 보이는 캡처 |
+| 마감 직전 | B-1~B-8, T-FOOT-1, D-9, T-SEC-6 다시 실행. **시험 데이터 정리:** T-LIST-1의 대회 50개, T-AUTH-3의 API-NEW 사용자를 지우고 남은 수가 0인지 SB로 확인 | build-sha가 보이는 캡처, 정리 질의의 출력 |
+| 마감 뒤 | **DB를 건드리지 않는다**(공고 3.2절 1번). 정리를 빠뜨렸어도 지우지 않는다. 허용되는 것은 저장소 공개 전환과 일시정지된 DB 깨우기뿐 | — |
 
 ### 8.1 시간 순서 예시(C-LIVE, 약 15분)
 
