@@ -246,7 +246,7 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 - **`qz_submit_attempt(attempt_id, answers)`의 `answers`:** `[{"question_id": uuid, "choice": 1~4}, …]` 배열. 답하지 않은 문항은 빼도 된다(0개도 허용). 배열이 아니거나, 그 응시에 배정되지 않은 문항, 같은 문항 두 번, 1~4 밖의 choice는 `BLOCKED`이고 아무것도 저장하지 않는다(T-SUB-2). 반환: `{kind: 'submitted'|'late', score}`.
 - **`qz_my_answers` 반환(jsonb):** `{attempt_id, score, is_late, elapsed(정수 초), revealed, reveal_at, rows: [{position, question_id, body, choices(섞기 전 순서), my_choice(섞기 전 번호, 답 안 했으면 NULL), correct_choice}]}`. `correct_choice` 키는 `revealed`(now() ≥ ends_at + 5분)일 때만 넣는다. 판단 기준·근거·출처는 넣지 않는다(T-VIS-11).
 - **`qz_record_leave` 반환:** 새 `leave_count`(정수).
-- **잠금 트리거와 정리:** 트리거는 `qz_questions`·`qz_contest_sources`의 INSERT/UPDATE/DELETE와 `qz_contests`의 UPDATE에서 그 대회의 `starts_at ≤ now()`이면 `BLOCKED:시작된 대회는 고칠 수 없습니다`를 낸다. 대회 행이 이미 지워진 경우(대회 삭제에 따른 CASCADE)에는 대회를 찾을 수 없으므로 막지 않는다. 대회 삭제 경로는 앱에 없고 관리자 정리(TEST-PLAN 8.2절)에서만 쓴다.
+- **잠금 트리거와 정리:** 트리거 함수는 `qz_lock_after_start()` 하나다(RPC가 아니며 실행 권한을 모두 회수). 트리거는 `qz_questions`·`qz_contest_sources`의 INSERT/UPDATE/DELETE와 `qz_contests`의 UPDATE에서 그 대회의 `starts_at ≤ now()`이면 `BLOCKED:시작된 대회는 고칠 수 없습니다`를 낸다. 대회 행이 이미 지워진 경우(대회 삭제에 따른 CASCADE)에는 대회를 찾을 수 없으므로 막지 않는다. 대회 삭제 경로는 앱에 없고 관리자 정리(TEST-PLAN 8.2절)에서만 쓴다.
 
 `qz_attempts`의 `score`, `submitted_at`, `started_at`, `is_late`를 바꾸는 경로는 `qz_start_attempt`, `qz_submit_attempt` 두 함수뿐이다(R-IMM-1, S-2).
 

@@ -1,0 +1,168 @@
+적용  001_tables.sql
+적용  002_grants_rls.sql
+적용  003_attempt_question_integrity.sql
+적용  004_functions.sql
+적용  005_lock_triggers.sql
+
+=== 권한(EXECUTE)
+PASS  외부인 qz_start_attempt → 권한 오류  — permission denied for function qz_start_attempt
+PASS  외부인 qz_ai_begin → 권한 오류  — permission denied for function qz_ai_begin
+PASS  로그인 사용자가 트리거 함수 직접 호출 → 거부  — permission denied for function qz_lock_after_start
+
+=== 프로필(R-ROLE)
+PASS  NEW 역할 고르기(player)  — [{"qz_create_profile":""}]
+PASS  NEW 다시 고르기(setter)  — BLOCKED:역할은 이미 정했습니다(바꿀 수 없음)
+PASS  외부인 qz_create_profile → 권한 오류  — permission denied for function qz_create_profile
+PASS  없는 역할(admin)  — BLOCKED:역할은 출제자 또는 응시자만 고를 수 있습니다
+
+=== 대회 개최(F-CON)
+PASS  응시자가 개최  — BLOCKED:출제자만 대회를 열 수 있습니다
+PASS  프로필 없는 사용자가 개최  — BLOCKED:역할을 먼저 고르세요
+PASS  시작 = 지금−1분  — BLOCKED:시작 시각은 지금 이후여야 합니다
+PASS  길이 5분59초  — BLOCKED:대회 길이는 6분 이상 24시간 이하여야 합니다
+PASS  길이 6분  — [{"qz_create_contest":"4d39df4e-81e2-465d-a67b-fcd6370aebb2"}]
+PASS  길이 24시간  — [{"qz_create_contest":"bd24eeb6-4433-4a6f-82ce-d50291ede4c6"}]
+PASS  길이 24시간 1분  — BLOCKED:대회 길이는 6분 이상 24시간 이하여야 합니다
+PASS  제목 앞뒤 공백 제거
+PASS  다른 출제자가 대회 수정  — BLOCKED:본인 대회가 아닙니다
+PASS  본인 대회 수정(시작 전)  — [{"qz_update_contest":""}]
+
+=== 자료·문항·승인(R-APV)
+PASS  다른 출제자가 자료 저장  — BLOCKED:본인 대회가 아닙니다
+PASS  선택지 3개 저장  — BLOCKED:선택지는 4개이고 각각 1~200자여야 합니다
+PASS  정답 5 저장  — BLOCKED:정답은 1~4번 가운데 하나여야 합니다
+PASS  다른 출제자가 문항 저장  — BLOCKED:본인 대회가 아닙니다
+PASS  T-APV-7 자료 없는 대회 승인  — BLOCKED:자료가 저장되어 있지 않습니다
+PASS  자료 저장  — [{"qz_save_source":""}]
+PASS  T-APV-1 본문 「가장」, 기준 없음  — BLOCKED:최상급 표현(가장·최초·최고·제일·최대·최소)이 있어 판단 기준을 적어야 합니다
+PASS  T-APV-2 기준을 채우면 승인
+PASS  T-APV-3 선택지에만 「최대」  — BLOCKED:최상급 표현(가장·최초·최고·제일·최대·최소)이 있어 판단 기준을 적어야 합니다
+PASS  T-APV-4 근거가 자료에 없음  — BLOCKED:근거 문장이 자료에 그대로 들어 있지 않습니다
+PASS  T-APV-5 근거가 공백뿐  — BLOCKED:근거 문장이 비어 있습니다
+PASS  T-APV-6 근거 앞뒤 공백은 빼고 승인
+PASS  T-APV-8 출처 빈칸  — BLOCKED:근거의 출처가 비어 있습니다
+PASS  T-APV-9 같은 선택지  — BLOCKED:선택지 4개가 서로 달라야 하고 빈 선택지가 없어야 합니다
+PASS  T-APV-9 대소문자·공백만 다름  — BLOCKED:선택지 4개가 서로 달라야 하고 빈 선택지가 없어야 합니다
+PASS  T-APV-9 빈칸 선택지  — BLOCKED:선택지 4개가 서로 달라야 하고 빈 선택지가 없어야 합니다
+PASS  이미 승인된 문항 다시 승인  — BLOCKED:이미 승인된 문항입니다
+PASS  승인된 문항 수정  — BLOCKED:승인된 문항은 고칠 수 없습니다(승인을 취소한 뒤 고치세요)
+PASS  다른 출제자가 승인  — BLOCKED:본인 대회가 아닙니다
+PASS  T-APV-10 직접 UPDATE approved  — permission denied for table qz_questions
+PASS  T-APV-10 DB의 approved는 false 그대로
+PASS  출제자 본인 qz_setter_questions(정답·단서 포함)  — [{"correct_choice":1,"criterion":null,"evidence":"서울은 대한민국의 수도이다.","evidence_source":"시험 자료"}]
+PASS  T-VIS-9 다른 출제자 qz_setter_questions  — BLOCKED:본인 대회가 아닙니다
+PASS  T-VIS-9 다른 출제자 qz_setter_source  — BLOCKED:본인 대회가 아닙니다
+PASS  출제자 본인 qz_setter_source  — [{"t":"서울은 대한민국의 수도이다. 부산은 제2의 도시이다. 한라산은 남한에서 가장 높은 산이다."}]
+PASS  승인 문항 5개
+PASS  초안 삭제(qz_delete_question) 뒤 초안 1개
+
+=== 시작 전 응시(R-ATT-1), 대회 시작
+PASS  T-ATT-1 시작 전 응시  — BLOCKED:대회가 아직 시작하지 않았습니다
+PASS  관리자가 시작 시각을 지금−1분으로 옮김(시작 전이라 트리거 통과)
+
+=== 시작 뒤 잠금(R-LOCK, T-LOCK-2·3)
+PASS  qz_update_contest  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_save_source  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_save_question  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_update_question  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_delete_question  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_approve_question  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_unapprove_question  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  qz_ai_begin(시작 뒤)  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  T-LOCK-3 관리자 UPDATE correct_choice(트리거)  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  관리자 UPDATE 대회 제목(트리거)  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  관리자 자료 DELETE(트리거)  — BLOCKED:시작된 대회는 고칠 수 없습니다
+PASS  관리자 문항 INSERT(트리거)  — BLOCKED:시작된 대회는 고칠 수 없습니다
+
+=== 응시 시작(R-ATT, R-ROLE-4)
+PASS  T-ROLE-3 출제자가 응시  — BLOCKED:출제자는 응시할 수 없습니다
+PASS  T-ROLE-2 프로필 없는 사용자 응시  — BLOCKED:역할을 먼저 고르세요
+PASS  T-ATT-2 승인 4개 → 막힘  — BLOCKED:승인된 문항이 5~20개일 때만 응시할 수 있습니다(지금 4개)
+PASS  T-ATT-2 승인 5개 → 시작됨  — ok
+PASS  T-ATT-2 승인 20개 → 시작됨  — ok
+PASS  20문항 position이 1~20으로 겹치지 않음  — {"p":20,"n":20,"lo":1,"hi":20}
+PASS  T-ATT-2 승인 21개 → 막힘  — BLOCKED:승인된 문항이 5~20개일 때만 응시할 수 있습니다(지금 21개)
+PASS  P1 응시 시작
+PASS  T-ATT-3 ② 다시 시작  — BLOCKED:이미 응시했습니다(한 대회에 한 번만)
+PASS  T-ATT-3 응시 행 1개
+PASS  배정 5개, choice_order가 {1,2,3,4}의 순열  — {1,3,2,4} {4,1,3,2} {4,2,1,3} {1,4,3,2} {2,3,4,1}
+PASS  문항마다 선택지 순서가 따로 섞임(5개가 모두 같지 않음)  — {1,3,2,4} {4,1,3,2} {4,2,1,3} {1,4,3,2} {2,3,4,1}
+
+=== 문항 열람(RLS, T-VIS)
+PASS  T-VIS-4 P1(응시함): 배정된 승인 문항만  — [{"id":"31cc6e7d-2590-497c-b9a5-dfb5d685809f"},{"id":"252793c3-ca2f-4726-a2ba-ca07b00c03d5"},{"id":"1e804e22-c2a3-468f-be43-8282b4d0f307"},{"id":"b8ce8525-a758-
+PASS  T-VIS-5 P1: 미승인 초안 안 보임  — []
+PASS  T-VIS-2 P3(이 대회 응시 안 함): 0행  — []
+PASS  T-VIS-3 S2(다른 출제자): 0행  — []
+
+=== 응시 화면(qz_attempt_view)
+PASS  문항 5개, 선택지 4개씩(원래 번호·글)
+PASS  응시 화면 응답에 정답·단서 키 없음
+PASS  T-MY-4 P2가 P1의 응시 화면  — BLOCKED:본인 응시가 아닙니다
+
+=== 이탈 기록(R-LEAVE)
+PASS  P1 이탈 1  — [{"n":1}]
+PASS  P1 이탈 2  — [{"n":2}]
+PASS  T-LEAVE-4 P2가 P1 응시에 이탈 기록  — BLOCKED:본인 응시가 아닙니다
+PASS  T-LEAVE-4 직접 PATCH leave_count  — permission denied for table qz_attempts
+
+=== 제출(R-TIME, S-12)
+PASS  T-SUB-2 다른 대회 문항  — BLOCKED:이 응시에 배정된 문항이 아닙니다
+PASS  T-SUB-2 choice 5  — BLOCKED:선택지 번호는 1~4여야 합니다
+PASS  T-SUB-2 choice 0  — BLOCKED:선택지 번호는 1~4여야 합니다
+PASS  T-SUB-2 같은 문항 두 번  — BLOCKED:같은 문항에 두 번 답했습니다
+PASS  배열이 아닌 답안  — BLOCKED:답안 형식이 잘못되었습니다
+PASS  T-SUB-2 뒤 응시는 미제출, 답안 0행
+PASS  P2가 P1 응시를 제출  — BLOCKED:본인 응시가 아닙니다
+PASS  T-TIME-1 제한 시간 안 제출 → submitted, 점수 3  — {"kind":"submitted","score":3}
+PASS  T-SUB-1 ② 다시 제출 → BLOCKED:이미 냈음  — BLOCKED:이미 냈음
+PASS  T-LEAVE-4 제출 뒤 이탈 기록  — BLOCKED:이미 냈음
+PASS  T-SUB-1 ③ 답안 직접 INSERT  — permission denied for table qz_responses
+PASS  T-ATT-7 저장된 choice는 섞기 전 번호
+PASS  R-TIME-3 315초 뒤에도 응시 화면에 문항이 남음
+PASS  T-TIME-2 316초 뒤 제출 → late, 0점  — {"kind":"late","score":0}
+PASS  T-TIME-2 DB is_late = true
+PASS  299초 제출, 무응답 → submitted, 0점  — {"kind":"submitted","score":0}
+
+=== 내 답안(R-MY, R-VIS-6)
+PASS  T-VIS-11 공개 전: correct_choice 키 없음, 점수 3  — {"revealed":false,"score":3}
+PASS  무응답 문항은 my_choice = null
+PASS  응시 안 한 S2의 qz_my_answers  — BLOCKED:이 대회에 응시한 기록이 없습니다
+PASS  제출 전 qz_my_answers  — BLOCKED:아직 답안을 내지 않았습니다
+PASS  T-VIS-11 공개 뒤: correct_choice 있음, 기준·근거 없음
+PASS  T-ATT-1 종료 뒤 응시 시작  — BLOCKED:대회가 끝났습니다
+PASS  R-TIME-4 종료 전 시작, 종료 뒤 제한 시간 안 제출 → submitted  — {"kind":"submitted","score":1}
+
+=== 응시 목록·대회 상태(R-VIS-7)
+PASS  T-VIS-14 S1 qz_attempt_list(leave_count 포함)  — [{"display_name":"시험응시자B","leave_count":0},{"display_name":"시험응시자C","leave_count":0},{"display_name":"시험응시자A","leave_count":2},{"display_name":"시험응시자D","leave_c
+PASS  T-VIS-12 S2 qz_attempt_list  — BLOCKED:본인 대회가 아닙니다
+PASS  T-VIS-12 P2 qz_attempt_list  — BLOCKED:본인 대회가 아닙니다
+PASS  외부인 qz_contest_status(my_ 없음)  — [{"approved_count":5,"status":"ended","my_role":null,"my_attempt_id":null,"my_state":null}]
+PASS  P1 qz_contest_status → submitted  — [{"my_role":"player","my_state":"submitted"}]
+PASS  P2 qz_contest_status → late  — [{"my_state":"late"}]
+
+=== 순위표(R-LB, DESIGN 3.8절 시험 1~4)
+PASS  C-LIVE 순위표(외부인)  — [{"rank":1,"name":"시험응시자A","score":3,"elapsed":0},{"rank":2,"name":"시험응시자D","score":1,"elapsed":0},{"rank":3,"name":"시험응시자C","score":0,"elapsed":299}]
+PASS  지각(P2) 제외, 열은 rank,name,score,elapsed  — [{"rank":1,"name":"시험응시자A","score":3,"elapsed":0},{"rank":2,"name":"시험응시자D","score":1,"elapsed":0},{"rank":3,"name":"시험응시자C","score":0,"elapsed":299}]
+      [{"rank":1,"name":"시험응시자G","score":5,"elapsed":200},{"rank":2,"name":"시험응시자D","score":4,"elapsed":42},{"rank":2,"name":"시험응시자E","score":4,"elapsed":42},{"rank":4,"name":"시험응시자F","score":4,"elapsed":43}]
+PASS  시험 1: 42.1초·42.8초 → elapsed 42, 같은 순위
+PASS  시험 2: 같은 점수 43.0초를 더하면 점수 4 묶음은 2,2,4 (점수 5가 1위)
+PASS  시험 3: 점수가 높으면 풀이 시간이 길어도 1위
+PASS  시험 4: 지각·미제출 행 없음
+
+=== AI 호출 기록(qz_ai_begin·qz_ai_finish, S-17)
+PASS  자료 없이 ai_begin  — BLOCKED:자료를 먼저 저장하세요
+PASS  막힌 요청은 기록하지 않음(0행)
+PASS  다른 출제자 ai_begin  — BLOCKED:본인 대회가 아닙니다
+PASS  ai_begin 통과 → 기록 1행
+PASS  남의 기록 ai_finish  — BLOCKED:호출 기록이 없습니다
+PASS  본인 ai_finish  — [{"qz_ai_finish":""}]
+PASS  같은 기록 두 번 ai_finish  — BLOCKED:호출 기록이 없습니다
+PASS  10분 안 29회 기록 → 30번째 통과
+PASS  10분 안 30회 기록 → 31번째 막힘  — BLOCKED:호출 제한(10분에 30회)
+PASS  막힌 31번째는 기록하지 않음(30행 그대로)
+PASS  한국 시각 오늘 0시부터 200회 → 막힘  — BLOCKED:호출 제한(하루 200회)
+
+=== 정리(TEST-PLAN 8.2절 순서): 시작된 대회 삭제
+PASS  응시 → 대회 순으로 지움(문항이 있는 시작된 대회)  — ok
+
+합계: PASS 128, FAIL 0

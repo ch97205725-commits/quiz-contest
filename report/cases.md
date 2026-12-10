@@ -83,3 +83,40 @@
    | ③ new row for relation "qz_attempts" violates check constraint "qz_attempts_late_score_chk"
   ```
   - 그 뒤 `contests=0, attempts=0`을 확인했다.
+
+---
+
+## 사례 4. 설계대로라면 앱이 AI 호출 기록을 남길 수 없음(DESIGN 3.3·3.5절과 5장)
+
+- **틀린 곳:** `docs/DESIGN.md` v0.7(커밋 `ddc7dcb`)까지.
+  - 5장 3번은 「`qz_ai_calls`에 실제로 OpenRouter를 부를 때만 1행을 넣는다」고 했다.
+  - 그런데 3.3절은 `qz_ai_calls`에 어떤 권한도 주지 않았고, 1장 6번은 앱이 secret 키를 쓰지 않는다고 했다.
+  - 3.5절의 함수 19개 가운데 이 테이블에 쓰는 함수도 없었다.
+  - 그래서 앱(publishable 키 + 사용자 세션)은 호출을 기록할 수도, 셀 수도 없어 호출 제한(PRD S-17)이 동작할 수 없었다. 이 내용은 DESIGN v0.1(`43dbbc0`)부터 있었다.
+- **찾은 사람:** 클로드(PLAN S4에서 DESIGN 3.5절과 5장을 다시 읽다가 찾음). 「설계와 실제 동작이 다른」 경우다.
+- **가. 틀렸다는 증거:** 커밋 `ddc7dcb`의 `docs/DESIGN.md` 3.3절(`qz_ai_calls: 아무 권한도 주지 않음`), 3.5절 함수 표(19개, AI 기록 함수 없음), 5장 3번.
+  - 규칙을 알린 곳: 사용자가 PRD 수정 지시 5번으로 알린 AI 호출 제한(채점 1회와 출제자의 반복 시험은 막지 않는 수준). 커밋 `3a94a71`의 `docs/PRD.md` S-17.
+- **나. 직접 확인한 증거:** 2026-12-11, 세션 이름: (사용자가 채움).
+  ```
+  $ git log -1 --oneline
+  ddc7dcb test(S3): TEST-PLAN D-1~D-4, D-7을 Supabase에서 실행한 출력 원문 기록
+  ```
+  Supabase MCP `execute_sql`로 앱의 실행 경로인 `authenticated` 역할과 출제자1의 JWT 클레임으로 시도한 뒤, 예외를 내서 되돌렸다.
+  ```
+  ERROR: P0001: RESULT(되돌림): ① 직접 INSERT: permission denied for table qz_ai_calls
+   | ② 직접 SELECT: permission denied for table qz_ai_calls | ③ public의 qz_ 함수 수: 0
+  ```
+- **다. 고친 증거**
+  - 커밋 `fbe994b`(DESIGN v0.8): `qz_ai_begin`(검사와 기록을 한 번에)과 `qz_ai_finish`를 더하고, PLAN S4와 TEST-PLAN D-5의 함수 수를 고쳤다.
+  - 구현: `db/migrations/004_functions.sql`(Supabase `20261210155555`).
+  - PGlite 시험(`report/test-runs/20261211-S4-pglite-output.txt`):
+  ```
+  PASS  자료 없이 ai_begin  — BLOCKED:자료를 먼저 저장하세요
+  PASS  막힌 요청은 기록하지 않음(0행)
+  PASS  ai_begin 통과 → 기록 1행
+  PASS  10분 안 29회 기록 → 30번째 통과
+  PASS  10분 안 30회 기록 → 31번째 막힘  — BLOCKED:호출 제한(10분에 30회)
+  PASS  막힌 31번째는 기록하지 않음(30행 그대로)
+  PASS  한국 시각 오늘 0시부터 200회 → 막힘  — BLOCKED:호출 제한(하루 200회)
+  ```
+  - Supabase `routine_privileges`: `authenticated`에 `qz_ai_begin`, `qz_ai_finish` EXECUTE가 있다.

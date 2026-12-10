@@ -305,7 +305,7 @@ PostgREST에 직접 요청한다. 헤더는 `apikey: <publishable>`이고, 로�
 | D-2 | `information_schema.role_table_grants`에서 `grantee in ('anon','authenticated')`이고 `qz_` 테이블인 것 | INSERT, UPDATE, DELETE, TRUNCATE가 0행. SELECT는 DESIGN 3.3절과 같음 |
 | D-3 | `information_schema.column_privileges`에서 `qz_questions`, `authenticated` | `correct_choice`, `criterion`, `evidence`, `evidence_source`가 없음 |
 | D-4 | `pg_policies`에서 `qz_` | DESIGN 3.4절 표와 같고, 쓰기 정책이 없음 |
-| D-5 | `pg_proc`에서 `qz_` 함수 | 21개 모두 `prosecdef = true`, `proconfig`에 `search_path=""`(DESIGN v0.8) |
+| D-5 | `pg_proc`에서 `qz_` 함수 | 22개(RPC 21 + 트리거 함수 `qz_lock_after_start` 1, DESIGN v0.8) 모두 `prosecdef = true`, `proconfig`에 `search_path=""` |
 | D-6 | `information_schema.routine_privileges`, `grantee='anon'` | `qz_contest_status`, `qz_leaderboard`만 |
 | D-7 | 2.7.3항 필수 테이블과 열 이름 | `qz_profiles(user_id, display_name, role)`, `qz_contests(id, setter_id, title, starts_at, ends_at)`, `qz_questions(id, contest_id, body, choices, correct_choice, approved)`, `qz_attempts(id, contest_id, player_id, started_at, submitted_at, score)`, `qz_responses(attempt_id, question_id, choice)`가 모두 있음 |
 | D-8 | `qz_profiles` | 채점용 5행, role이 공고 4.2절 표와 같음 |
