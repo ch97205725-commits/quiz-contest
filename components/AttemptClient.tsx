@@ -53,12 +53,22 @@ export function AttemptClient({ view, serverNowAtRender }: { view: AttemptView; 
     } catch {}
   }, [key]);
 
-  // 화면 이탈 기록(DESIGN 4.4절): 벗어남 1번 = 1회, 돌아오기 전에는 더 세지 않음
+  // 화면 이탈 기록(DESIGN 4.4절): 벗어남 1번 = 1회, 돌아오기 전에는 더 세지 않음.
+  // 새로 고침·페이지 이동은 이탈이 아니다(공고 2.2절 4번·8번): beforeunload/pagehide가 hidden·blur보다 먼저 오므로 그동안은 세지 않는다.
   useEffect(() => {
     if (done) return;
     let away = false;
+    let unloading = false;
+    let unloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const onUnload = () => {
+      unloading = true;
+      clearTimeout(unloadTimer);
+      // 이동이 취소되어 페이지가 남으면 표시를 지운다(페이지가 내려가면 이 타이머는 돌지 않는다)
+      unloadTimer = setTimeout(() => { unloading = false; }, 1000);
+    };
+    const onShow = () => { unloading = false; };
     const leave = () => {
-      if (away) return;
+      if (unloading || away) return;
       away = true;
       fetch(`/api/attempts/${view.attempt_id}/leave`, { method: "POST", keepalive: true })
         .then((r) => (r.ok ? r.json() : null))
@@ -70,10 +80,17 @@ export function AttemptClient({ view, serverNowAtRender }: { view: AttemptView; 
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("blur", leave);
     window.addEventListener("focus", back);
+    window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("pageshow", onShow);
     return () => {
+      clearTimeout(unloadTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("blur", leave);
       window.removeEventListener("focus", back);
+      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("pageshow", onShow);
     };
   }, [done, view.attempt_id]);
 
