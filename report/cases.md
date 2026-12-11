@@ -194,4 +194,16 @@
   - `beforeunload`·`pagehide`가 오면 「떠나는 중」으로 표시하고, 그동안 오는 hidden·blur는 세지 않는다.
   - 이동이 취소되면 1초 뒤, 뒤로 가기 캐시에서 돌아오면 `pageshow`에서 표시를 지운다.
   - 탭 닫기와 다른 사이트로의 이동도 같은 탭 안의 페이지 이동이라 세지 않는다.
-- **고친 뒤 확인:** `report/test-runs/20261212-S10-S11.md` 6절.
+- **고친 것 2(사용자 지적):** `d5b89dc`는 같은 탭에서 일어나는 페이지 이동을 모두 세지 않았다.
+  - 그래서 같은 탭에서 검색 사이트로 갔다가 돌아오는 경우(공고 2.2절 8번이 막으려는 대표적인 경우)도 세지 않게 되었다.
+  - 사용자가 배포 앱 확인 전에 지적했고, 구별 방법(navigation type)과 탭 닫기는 세지 않아도 된다는 것을 정했다.
+  - DESIGN v0.13 4.4절, 커밋 `90eeed3`:
+    - `pagehide` 때 `sessionStorage`에 `attempt-left:<attempt_id>`를 남긴다.
+    - 응시 화면이 다시 열리면 표시를 지운다. `performance.getEntriesByType('navigation')[0].type`이 `reload`면 세지 않고, `navigate`·`back_forward`면 1번 센다.
+    - 뒤로 가기 캐시에서 되살아난 경우는 `pageshow`의 `persisted`로 같은 검사를 한다.
+    - 탭 닫기는 `sessionStorage`가 함께 사라져 세지 않는다.
+- **고친 뒤 확인:** 로컬에서 린트, `tsc --noEmit`, `vitest` 17개 통과, `next build` 0. 배포 앱에서 다음 네 가지를 해 보는 것은 확인 안 함(응시자로 로그인된 창이 없었음):
+  - 새로 고침 1번 → 0번
+  - 탭 전환 1번 → 1번
+  - 다른 사이트에 갔다가 뒤로 가기 → 1번
+  - 탭 닫기 → 0번
