@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/auth";
 import { blockedFrom } from "@/lib/result";
 
-export type ActionState = { result: string | null };
+// 앱 안 화면으로 보낼 때는 redirect() 대신 redirectTo를 돌려준다(DESIGN 4.1절, 사례 6).
+export type ActionState = { result: string | null; redirectTo?: string };
 
 const loginSchema = z.object({
   email: z.string().trim().email().max(320),
@@ -20,10 +21,10 @@ export async function loginWithPassword(_prev: ActionState, formData: FormData):
   const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error || !data.user) return { result: "실패: 이메일 또는 비밀번호가 맞지 않습니다" };
   const { data: p } = await supabase.from("qz_profiles").select("user_id").eq("user_id", data.user.id).maybeSingle();
-  redirect(p ? "/" : "/onboarding");
+  return { result: null, redirectTo: p ? "/" : "/onboarding" };
 }
 
-export async function loginWithGithub(): Promise<void> {
+export async function loginWithGithub(): Promise<ActionState> {
   const site = process.env.SITE_URL;
   if (!site) throw new Error("SITE_URL이 없습니다");
   const supabase = await createClient();
@@ -33,15 +34,16 @@ export async function loginWithGithub(): Promise<void> {
   });
   if (error || !data.url) {
     console.error("[oauth]", error?.message);
-    redirect("/login?error=github");
+    return { result: "실패: 깃허브 로그인을 시작하지 못했습니다" };
   }
+  // 외부 주소로의 이동은 원래 전체 페이지 이동이다.
   redirect(data.url);
 }
 
-export async function logout(): Promise<void> {
+export async function logout(): Promise<ActionState> {
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect("/");
+  return { result: null, redirectTo: "/" };
 }
 
 const profileSchema = z.object({
@@ -61,5 +63,5 @@ export async function createProfile(_prev: ActionState, formData: FormData): Pro
     p_role: parsed.data.role,
   });
   if (error) return { result: blockedFrom(error) };
-  redirect("/");
+  return { result: null, redirectTo: "/" };
 }

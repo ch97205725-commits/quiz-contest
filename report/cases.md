@@ -150,3 +150,25 @@
   ERROR: P0001: RESULT(되돌림): ① 빈 배열: P0001 BLOCKED:선택지는 4개이고 각각 1~200자여야 합니다
    | ② now()=2026-12-10 16:05:16.518751+00 < starts_at=2026-12-10 16:05:17.529752+00 인 트랜잭션의 시작 뒤 저장: P0001 BLOCKED:시작된 대회는 고칠 수 없습니다 | 문항 수: 0
   ```
+
+---
+
+## 사례 6. 화면을 옮겨도 이전 화면의 채점 표지가 숨은 채 남음(DESIGN 4.3절 「result는 1개만」)
+
+- **틀린 곳:** DESIGN 4.1·4.3절(v0.9까지)과 S6 코드(커밋 `a7271ad`).
+  - DESIGN은 「화면마다 `result`는 1개만」이라고 했다.
+  - 그런데 `cacheComponents: true`에서는 화면 사이를 클라이언트에서 옮길 때(서버 액션의 `redirect()`, `<Link>`) 이전 화면을 지우지 않고 React `<Activity>`로 숨겨 DOM에 남긴다(`node_modules/next/dist/docs/app/guides/preserving-ui-state.md` 「Testing」).
+  - DESIGN은 이 동작을 이탈 감지 effect에 대해서만 적었고, 채점 표지가 겹치는 문제는 다루지 않았다.
+- **영향:** 공고 2.6.11항의 점검 코드는 `document.querySelectorAll('[data-testid]')`로 숨은 요소까지 센다. 채점 프로그램이 `data-testid`로 찾으면 `result`가 2개가 되고, 로그인한 화면에서도 `login-email` 같은 표지가 잡힌다.
+- **찾은 사람:** 클로드(S6에서 배포 앱의 로그인을 확인하다가 찾음). 「설계와 실제 동작이 다른」 경우다.
+- **나. 직접 확인한 증거:** 2026-12-12, 세션 이름: (사용자가 채움). 배포 build-sha `a7271ad`.
+  ```
+  $ git log -1 --oneline
+  a7271ad feat(S6): 로그인(이메일·깃허브), OAuth 콜백 next 검사, 역할 선택, logout, 세션 갱신 proxy
+  ```
+  사용자가 `/login`에서 출제자1로 로그인한 뒤, 첫 화면에서 실행한 JS의 출력:
+  ```
+  "mains": [true, false],
+  "testids": ["logout=로그아웃", "login-email(숨김)=", "login-password(숨김)=", "login-submit(숨김)=로그인",
+              "login-github(숨김)=깃허브로 로그인", "result(숨김)=", "build-sha=a7271ad", "submitter=1990 최현지"]
+  ```

@@ -2,9 +2,11 @@
 
 import { useActionState } from "react";
 import { createProfile, type ActionState } from "@/lib/actions/auth";
+import { useFullNavigation } from "@/components/useFullNavigation";
 
 export function OnboardingForm({ suggestedName }: { suggestedName: string }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(createProfile, { result: null });
+  useFullNavigation(state.redirectTo);
   return (
     <form action={action} className="mt-6 max-w-sm space-y-4">
       <label className="block">
@@ -18,7 +20,7 @@ export function OnboardingForm({ suggestedName }: { suggestedName: string }) {
         <label className="flex items-center gap-2"><input type="radio" name="role" value="player" /> 응시자</label>
       </fieldset>
       <p className="text-sm text-red-700">역할은 한 번 정하면 바꿀 수 없습니다.</p>
-      <button type="submit" disabled={pending} className="rounded bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-50">
+      <button type="submit" disabled={pending || !!state.redirectTo} className="rounded bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-50">
         정하기
       </button>
       <p data-testid="result" aria-live="polite" className="min-h-6 text-sm">{state.result}</p>

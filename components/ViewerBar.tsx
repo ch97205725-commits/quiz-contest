@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth";
-import { logout } from "@/lib/actions/auth";
 import { LoginForm } from "@/components/LoginForm";
+import { LogoutButton } from "@/components/LogoutButton";
 
 const ROLE_KO = { setter: "출제자", player: "응시자" } as const;
 
@@ -15,11 +15,7 @@ export async function ViewerBar() {
       <span>
         <strong>{viewer.profile.displayName}</strong> ({ROLE_KO[viewer.profile.role]})
       </span>
-      <form action={logout}>
-        <button data-testid="logout" type="submit" className="rounded border border-zinc-400 px-2 py-1">
-          로그아웃
-        </button>
-      </form>
+      <LogoutButton />
     </section>
   );
 }

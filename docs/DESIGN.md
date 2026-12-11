@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.9 (2026-12-11) — S4 리뷰 반영(사례 5): 시작 시각 판정은 행을 잠근 **뒤** `clock_timestamp()`로 하고(3.5.1절), 선택지 검사가 빈 배열에서도 막힘 문구를 내게 함
+- 판: v0.10 (2026-12-12) — 사례 6: 화면 사이 이동은 전체 페이지 이동으로 한다(4.1절). 클라이언트 이동은 이전 화면을 숨긴 채 DOM에 남겨 채점 표지가 겹친다
+- v0.9 (2026-12-11): S4 리뷰 반영(사례 5): 시작 시각 판정은 행을 잠근 **뒤** `clock_timestamp()`로 하고(3.5.1절), 선택지 검사가 빈 배열에서도 막힘 문구를 내게 함
 - v0.8 (2026-12-11): 3.5절에 AI 호출 기록 함수 `qz_ai_begin`, `qz_ai_finish`를 더함(함수 19개 → 21개). v0.7까지는 5장이 `qz_ai_calls`에 기록한다고 하면서 3.3절은 권한을 주지 않고 쓰는 함수도 없어, 앱이 호출 제한을 셀 수 없었다(`report/cases.md` 사례 4). 3.5.1절에 S4 함수의 인자·반환 형식과 막힘 문구를 정함
 - v0.7 (2026-12-10): S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
 - v0.6: S3 구현에 맞춰 3.2절 제약 보강: 제목 앞뒤 공백, 점수 0~20, 지각이면 0점, 선택지에 NULL 금지, `qz_ai_calls`의 FK 동작, 3.3절에 `public` 회수와 시퀀스
@@ -352,7 +353,10 @@ tests/                       단위·E2E·직접 요청 공격 시험
 - **데이터 읽기는 기본이 매 요청이다.** `'use cache'`를 붙인 곳만 캐시된다. 그래서 사용자별 데이터, 시각, 대회 상태, 순위표, 정답 공개 판정에는 `'use cache'`를 **쓰지 않는다**.
 - 쿠키(세션)나 DB를 읽는 서버 컴포넌트는 `<Suspense>` 안에 둔다. 정적 껍데기(하단 표지 등)는 미리 그려지고, 데이터 부분은 요청 때 그려진다.
 - `export const dynamic`, `revalidate`, `fetchCache` 같은 옛 route segment config는 이 설정에서 빌드 오류가 난다. 그래서 쓰지 않는다(근거: `report/cases.md` 사례 2).
-- 페이지를 옮겨 다닐 때 이전 화면이 React `<Activity>`로 숨겨진 채 남을 수 있다(`node_modules/next/dist/docs/app/api-reference/config/next-config-js/cacheComponents.md`). 응시 화면의 이탈 감지는 effect가 정리되고 다시 만들어지는 것을 전제로 짠다(4.4절).
+- 클라이언트에서 화면을 옮기면(`<Link>`, 서버 액션의 `redirect()`) 이전 화면이 React `<Activity>`로 숨겨진 채 DOM에 남는다(`node_modules/next/dist/docs/app/guides/preserving-ui-state.md`). 숨은 화면의 `data-testid`도 남아 `result`가 2개가 되고, 공고 2.6.11항 점검 코드(`querySelectorAll`)에도 잡힌다(사례 6). 그래서 **화면 사이 이동은 모두 전체 페이지 이동으로 한다.**
+  - 내부 링크는 `<a href>`로 쓴다(`next/link`를 쓰지 않음).
+  - 서버 액션은 앱 안 경로로 `redirect()`하지 않고 `{ result, redirectTo }`를 돌려준다. 클라이언트 컴포넌트가 `redirectTo`를 받으면 `window.location.assign`으로 옮긴다. 외부 주소(깃허브 인증)로의 `redirect()`와 Route Handler의 리다이렉트는 원래 전체 이동이라 그대로 둔다.
+  - 같은 화면 안에서 결과만 바꾸는 액션은 이동하지 않으므로 해당 없다. 응시 화면의 이탈 감지는 effect가 정리되고 다시 만들어지는 것을 전제로 짠다(4.4절).
 각 화면에 `result` 영역은 **1개만** 두고(`aria-live`), 마지막 동작의 결과만 보인다.
 
 #### 첫 화면 `/`
@@ -424,7 +428,7 @@ tests/                       단위·E2E·직접 요청 공격 시험
 2. zod로 입력 검사 (형식 오류 → 「막힘: …」)
 3. supabase.rpc(...) — 사용자 세션으로 호출(RLS·권한·함수 검사 적용)
 4. 오류 메시지가 'BLOCKED:'로 시작 → 「막힘: 사유」, 그 밖 → 「막힘: 처리할 수 없는 요청」(내부 오류 내용은 서버 로그에만, S-22)
-5. revalidatePath(대회 화면) 후 { result } 반환
+5. revalidatePath(대회 화면) 후 { result } 반환. 다른 화면으로 보낼 때는 { result, redirectTo }(4.1절, 사례 6)
 ```
 Next.js 서버 액션의 Origin 검사로 CSRF를 막는다. 출력은 React 이스케이프만 쓰고 `dangerouslySetInnerHTML`은 쓰지 않는다(S-18).
 
