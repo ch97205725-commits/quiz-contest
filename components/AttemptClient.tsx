@@ -54,43 +54,69 @@ export function AttemptClient({ view, serverNowAtRender }: { view: AttemptView; 
   }, [key]);
 
   // 화면 이탈 기록(DESIGN 4.4절): 벗어남 1번 = 1회, 돌아오기 전에는 더 세지 않음.
-  // 새로 고침·페이지 이동은 이탈이 아니다(공고 2.2절 4번·8번): beforeunload/pagehide가 hidden·blur보다 먼저 오므로 그동안은 세지 않는다.
+  // 새로 고침은 세지 않고(공고 2.2절 4번), 같은 탭에서 다른 페이지로 갔다가 돌아오면 1번 센다(2.2절 8번).
   useEffect(() => {
-    if (done) return;
+    const leftKey = `attempt-left:${view.attempt_id}`;
+    const send = () => {
+      fetch(`/api/attempts/${view.attempt_id}/leave`, { method: "POST", keepalive: true })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { leave_count?: number } | null) => { if (j && typeof j.leave_count === "number") setLeaveCount(j.leave_count); })
+        .catch(() => {});
+    };
+    // 떠났다는 표시를 읽고 지운다. 표시가 있었는지 돌려준다.
+    const takeLeftMark = () => {
+      try {
+        const had = sessionStorage.getItem(leftKey) !== null;
+        sessionStorage.removeItem(leftKey);
+        return had;
+      } catch { return false; }
+    };
+    if (done) { takeLeftMark(); return; }
+
+    // 다시 열렸을 때: 떠났다는 표시가 있고 새로 고침이 아니면 1번 센다
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (takeLeftMark() && nav?.type !== "reload") send();
+
     let away = false;
     let unloading = false;
     let unloadTimer: ReturnType<typeof setTimeout> | undefined;
-    const onUnload = () => {
+    const onBeforeUnload = () => {
       unloading = true;
       clearTimeout(unloadTimer);
       // 이동이 취소되어 페이지가 남으면 표시를 지운다(페이지가 내려가면 이 타이머는 돌지 않는다)
       unloadTimer = setTimeout(() => { unloading = false; }, 1000);
     };
-    const onShow = () => { unloading = false; };
+    const onPageHide = () => {
+      onBeforeUnload();
+      try { sessionStorage.setItem(leftKey, "1"); } catch {}
+    };
+    // 뒤로 가기 캐시에서 되살아남: 새로 읽지 않으므로 여기서 표시를 확인한다
+    const onPageShow = (e: PageTransitionEvent) => {
+      unloading = false;
+      clearTimeout(unloadTimer);
+      if (e.persisted && takeLeftMark()) send();
+    };
     const leave = () => {
       if (unloading || away) return;
       away = true;
-      fetch(`/api/attempts/${view.attempt_id}/leave`, { method: "POST", keepalive: true })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j: { leave_count?: number } | null) => { if (j && typeof j.leave_count === "number") setLeaveCount(j.leave_count); })
-        .catch(() => {});
+      send();
     };
     const back = () => { if (document.visibilityState === "visible" && document.hasFocus()) away = false; };
     const onVis = () => (document.visibilityState === "hidden" ? leave() : back());
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("blur", leave);
     window.addEventListener("focus", back);
-    window.addEventListener("beforeunload", onUnload);
-    window.addEventListener("pagehide", onUnload);
-    window.addEventListener("pageshow", onShow);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       clearTimeout(unloadTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("blur", leave);
       window.removeEventListener("focus", back);
-      window.removeEventListener("beforeunload", onUnload);
-      window.removeEventListener("pagehide", onUnload);
-      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [done, view.attempt_id]);
 
