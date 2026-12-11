@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.10 (2026-12-12) — 사례 6: 화면 사이 이동은 전체 페이지 이동으로 한다(4.1절). 클라이언트 이동은 이전 화면을 숨긴 채 DOM에 남겨 채점 표지가 겹친다
+- 판: v0.11 (2026-12-12) — 이탈 전송을 fetch(keepalive)로(4.4절). 문항 수정 화면과 규칙 미리보기는 기본 기능 뒤로 미룸(구현 안 함)
+- v0.10 (2026-12-12): 사례 6: 화면 사이 이동은 전체 페이지 이동으로 한다(4.1절). 클라이언트 이동은 이전 화면을 숨긴 채 DOM에 남겨 채점 표지가 겹친다
 - v0.9 (2026-12-11): S4 리뷰 반영(사례 5): 시작 시각 판정은 행을 잠근 **뒤** `clock_timestamp()`로 하고(3.5.1절), 선택지 검사가 빈 배열에서도 막힘 문구를 내게 함
 - v0.8 (2026-12-11): 3.5절에 AI 호출 기록 함수 `qz_ai_begin`, `qz_ai_finish`를 더함(함수 19개 → 21개). v0.7까지는 5장이 `qz_ai_calls`에 기록한다고 하면서 3.3절은 권한을 주지 않고 쓰는 함수도 없어, 앱이 호출 제한을 셀 수 없었다(`report/cases.md` 사례 4). 3.5.1절에 S4 함수의 인자·반환 형식과 막힘 문구를 정함
 - v0.7 (2026-12-10): S3 리뷰 반영: `qz_attempt_questions`에 `contest_id`를 두고 응시와 문항이 같은 대회인지 복합 FK로 강제(`report/cases.md` 사례 3), `qz_attempts`에 지각 점수·제출 시각 CHECK 보강
@@ -403,7 +404,7 @@ tests/                       단위·E2E·직접 요청 공격 시험
 ### 4.4 화면 이탈 기록
 
 - 응시 화면의 클라이언트 컴포넌트가 「화면에 있음 → 벗어남」 전환 때 1번 센다: `document.visibilitychange`(hidden) 또는 `window.blur` 중 먼저 온 것. 다시 `visible`이고 `focus`가 돌아오기 전까지는 더 세지 않는다(탭 전환 1번이 2번으로 세지지 않게).
-- 전송: `navigator.sendBeacon('/api/attempts/{id}/leave')`(탭이 닫혀도 전송). Route Handler는 쿠키 세션으로 `qz_record_leave`를 부르고 새 값을 돌려준다. 화면 숫자는 서버 값으로 맞춘다.
+- 전송: `fetch('/api/attempts/{id}/leave', {method:'POST', keepalive:true})`(탭이 닫혀도 전송되고, `sendBeacon`과 달리 응답을 읽을 수 있음). Route Handler는 쿠키 세션으로 `qz_record_leave`를 부르고 새 값을 돌려준다. 화면 숫자는 서버 값으로 맞춘다.
 - **CSRF 방어(S-26)**: 이 Route Handler는 서버 액션이 아니므로 Next.js의 서버 액션 Origin 검사를 받지 못한다. 그래서 직접 검사한다.
   1. `POST`만 받는다(그 밖은 405).
   2. 요청의 `Origin` 헤더가 `new URL(SITE_URL).origin`과 **정확히 같을 때만** 처리한다. `Origin`이 없거나 다르면 403을 돌려주고 DB 함수를 부르지 않는다.
