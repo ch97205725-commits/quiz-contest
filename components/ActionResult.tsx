@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useActionState, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useActionState, useCallback, useContext, useState, type ReactNode } from "react";
 import type { ActionState } from "@/lib/action-utils";
 import { useFullNavigation } from "@/components/useFullNavigation";
 
@@ -31,14 +31,17 @@ type Action = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 export function ActionForm({ action, children, className, onState }: {
   action: Action; children: ReactNode; className?: string; onState?: (s: ActionState) => void;
 }) {
-  const [state, formAction, pending] = useActionState<ActionState, FormData>(action, { result: null });
   const setResult = useContext(SetResult);
-  useEffect(() => {
-    if (state.at) {
-      setResult(state.result);
-      onState?.(state);
+  // 결과는 액션이 끝난 자리에서 바로 쓴다. 승인처럼 이 폼이 든 카드가 다시 그려지며 사라져도 결과가 남게 하려는 것이다.
+  const run = useCallback(async (prev: ActionState, fd: FormData) => {
+    const s = await action(prev, fd);
+    if (s.at) {
+      setResult(s.result);
+      onState?.(s);
     }
-  }, [state, setResult, onState]);
+    return s;
+  }, [action, setResult, onState]);
+  const [state, formAction, pending] = useActionState<ActionState, FormData>(run, { result: null });
   useFullNavigation(state.redirectTo);
   return (
     <form action={formAction} className={className}>
