@@ -7,7 +7,8 @@ import { getViewer } from "@/lib/auth";
 import { blockedFrom } from "@/lib/result";
 
 // 앱 안 화면으로 보낼 때는 redirect() 대신 redirectTo를 돌려준다(DESIGN 4.1절, 사례 6).
-export type ActionState = { result: string | null; redirectTo?: string };
+import type { ActionState } from "@/lib/action-utils";
+export type { ActionState };
 
 const loginSchema = z.object({
   email: z.string().trim().email().max(320),
