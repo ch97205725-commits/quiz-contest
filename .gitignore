@@ -41,3 +41,8 @@ playwright-report/
 
 # S12 공격 시험 토큰(사용자가 get-tokens.mjs로 만듦)
 .attack-tokens.json
+
+# S13 E2E: 세션(storageState)·시험 사이 값·실패 캡처(커밋하지 않음)
+tests/e2e/.auth/
+tests/e2e/.state.json
+tests/e2e/.out/
