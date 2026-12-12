@@ -532,3 +532,417 @@ HTTP 405
 ## 요약: 71/71 통과
 exit=0
 ```
+
+---
+
+# 다시 확인(2026-12-12 저녁, 사용자 요청)
+
+## 1. 같은 토큰·같은 주소로 보낸 정상 요청(대조)
+- 공격에 쓴 것과 같은 `.attack-tokens.json`(만료 09:50:54Z)을 썼다. 공격은 09:14:56Z, 대조는 09:18Z쯤에 보냈다.
+- 대조는 같은 실행 안에서 보낸 것이 아니라 공격 뒤 약 3분에 따로 보냈다. 토큰은 같다.
+- 결과: **32/32 성공**. 그래서 무효로 적을 「차단」은 없다.
+- 공격 출력 안에서도 정상 경로가 성공했다:
+  - T-VIS-4: P1이 배정 문항 6행을 받음
+  - T-VIS-10: ST1이 자기 대회에서 정답이 있는 5행을 받음
+  - T-VIS-11·14
+  - T-SEC-8: 이 앱 Origin으로 200, +1
+- T-SEC-3에서 로그인 없이 막힌 함수 13개를 같은 인자와 P1 토큰으로 불렀다.
+  - 13개 모두 「함수 실행 권한 없음」이 아니라 함수 안의 `BLOCKED:`가 왔다. 예: 「출제자만 대회를 열 수 있습니다」「본인 대회가 아닙니다」.
+  - 즉 함수는 있고 로그인하면 실행된다. 로그인 안 한 요청은 실행 권한(`anon` EXECUTE 없음) 때문에 막힌 것이다.
+- ST2는 자기 대회가 없었다. 그래서 ST2 토큰으로 정상 경로(`qz_create_contest`·`qz_save_source`·`qz_save_question`)를 써서 시험 대회 「시험-S12-대조-출제자2」(`417339d2…`, 12/13 21:00 시작)를 만든 뒤 확인했다. 이 대회는 정리 대상이다.
+
+| 대조한 공격 | 계정 | 정상 요청 | 결과 |
+|---|---|---|---|
+| T-VIS-1·8·12a, T-SEC-3 | OUT | `rpc/qz_leaderboard`(REVEALED) | 200, 순위 행 |
+| T-VIS-15·16, T-AUTH-4 | OUT | `GET /contests/LIVE` | 200, 제목 보임 |
+| T-VIS-5·7 | P1 | `qz_questions?select=id,body`(REVEALED) | 200, 배정 문항 행 |
+| T-VIS(P1 토큰) | P1 | `rpc/qz_leaderboard`(REVEALED) | 200, 순위 행 |
+| T-SEC-1 | P1 | 같은 응시 행 읽기 | 200, 1행 |
+| T-SEC-2 | P1 | 자기 프로필 읽기 | 200, 1행 |
+| T-SEC-7 | P1 | `rpc/qz_attempt_view`(올바른 자기 응시 id) | 200, 응시 화면 자료 |
+| T-VIS-16 | P1 | `GET /contests/LIVE/attempt`(응시함) | attempt-question 표지 있음 |
+| T-VIS-6 | P2 | `qz_questions`(응시한 REVEALED) | 200, 배정 문항 행 |
+| T-VIS-2 | P3 | `qz_questions`(LIVE, T-SEC-8 준비로 응시를 시작한 뒤) | 200, 배정 문항 행 |
+| T-VIS-15·16 | P3 | `GET /contests/LIVE/attempt`(응시 시작 뒤) | attempt-question 표지 있음 |
+| T-VIS-9 | ST1 | `rpc/qz_setter_questions`(자기 LIVE) | 200, 모든 행에 correct_choice |
+| T-VIS-12d | ST1 | `rpc/qz_attempt_list`(자기 REVEALED) | 200, 응시 행 |
+| T-VIS-3·9 | ST2 | `rpc/qz_setter_questions`·`qz_setter_source`(자기 대회) | 200, correct_choice=3, 자료 글 |
+| T-VIS-15·16 | ST2 | `GET /`(쿠키) | 「출제자2」로 보임 |
+| T-SEC-3(13개) | P1 | 같은 함수·같은 인자 | 13개 모두 BLOCKED(함수 실행됨) |
+
+<details><summary>대조 출력 원문</summary>
+
+```
+$ git log -1 --oneline
+2373ebe test(S12): T-AUTH-4·T-VIS·T-SEC 공격 시험 71/71 막힘(배포 f321333), T-SEC-6 비밀 노출 0건, T-SEC-4·5 확인 안 함
+$ SITE_URL=https://quiz-contest-silk.vercel.app node --env-file=.env.local tests/attack/s12-controls.mjs
+# S12 대조 요청 출력 — 2026-12-12T09:19:04.944Z
+토큰 ST1: 만료 2026-12-12T09:50:54.000Z
+토큰 ST2: 만료 2026-12-12T09:50:55.000Z
+토큰 P1: 만료 2026-12-12T09:50:55.000Z
+토큰 P2: 만료 2026-12-12T09:50:55.000Z
+토큰 P3: 만료 2026-12-12T09:50:55.000Z
+
+### 대조: T-VIS-1·8·12a, T-SEC-3 (같은 키) (OUT)
+$ curl -X POST "$SB/rest/v1/rpc/qz_leaderboard" -H "apikey: $KEY" -d '{"p_contest_id":"4fdd9edf-34d6-43d6-972d-990f56af3975"}'
+HTTP 200
+행 2개
+정상 요청: 성공 — 기대 「순위 행」
+
+### 대조: T-VIS-15·16, T-AUTH-4 (같은 주소) (OUT)
+$ curl "$SITE/contests/a30f3ec7-7df2-48dd-9722-fe0d464af83d"
+HTTP 200
+제목 「시험-이탈-8」 있음: true
+정상 요청: 성공 — 기대 「200, 대회 제목」
+
+### 대조: T-VIS-5·7 (같은 표, 같은 대회) (P1)
+$ curl -X GET "$SB/rest/v1/qz_questions?select=id,body&contest_id=eq.4fdd9edf-34d6-43d6-972d-990f56af3975" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1"
+HTTP 200
+행 6개, 첫 본문 「노을리의 우물은 어디에 있는가?」
+정상 요청: 성공 — 기대 「배정 문항 본문 행」
+
+### 대조: T-VIS (P1 토큰) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_leaderboard" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_contest_id":"4fdd9edf-34d6-43d6-972d-990f56af3975"}'
+HTTP 200
+행 2개
+정상 요청: 성공 — 기대 「순위 행」
+
+### 대조: T-SEC-1 (같은 표, 같은 행 읽기) (P1)
+$ curl -X GET "$SB/rest/v1/qz_attempts?select=id,score&id=eq.8dddaa26-19f6-4e87-abec-e45c67909857" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1"
+HTTP 200
+[{"id":"8dddaa26-19f6-4e87-abec-e45c67909857","score":5}]
+정상 요청: 성공 — 기대 「자기 응시 1행」
+
+### 대조: T-SEC-2 (같은 표, 같은 행 읽기) (P1)
+$ curl -X GET "$SB/rest/v1/qz_profiles?select=display_name,role&user_id=eq.72bb2d3c-12c1-4314-944c-945eec5a5782" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1"
+HTTP 200
+[{"display_name":"응시자1","role":"player"}]
+정상 요청: 성공 — 기대 「자기 프로필 1행」
+
+### 대조: T-SEC-7 (같은 함수, 올바른 입력) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_attempt_view" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_attempt_id":"af3eb1d5-dc19-417c-89a0-f8d124168293"}'
+HTTP 200
+HTTP 200이면 성공. 응답 키: db_now,is_late,questions,submitted,attempt_id,contest_id,started_at,deadline_at,leave_count
+정상 요청: 성공 — 기대 「자기 응시 화면 자료」
+
+### 대조: T-VIS-16 (같은 주소, 응시한 사람) (P1)
+$ curl "$SITE/contests/a30f3ec7-7df2-48dd-9722-fe0d464af83d/attempt" -b "<P1 세션 쿠키>"
+HTTP 200
+attempt-question 표지: 5개
+정상 요청: 성공 — 기대 「attempt-question 표지 있음」
+
+### 대조: T-VIS-6 (같은 표, 응시한 대회) (P2)
+$ curl -X GET "$SB/rest/v1/qz_questions?select=id,body&contest_id=eq.4fdd9edf-34d6-43d6-972d-990f56af3975" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P2"
+HTTP 200
+행 6개
+정상 요청: 성공 — 기대 「배정 문항 본문 행」
+
+### 대조: T-VIS-2 (같은 주소, T-SEC-8에서 응시를 시작한 뒤) (P3)
+$ curl -X GET "$SB/rest/v1/qz_questions?select=id,body&contest_id=eq.a30f3ec7-7df2-48dd-9722-fe0d464af83d" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P3"
+HTTP 200
+행 5개
+정상 요청: 성공 — 기대 「배정 문항 본문 행」
+
+### 대조: T-VIS-15·16 (같은 주소, 응시 시작 뒤) (P3)
+$ curl "$SITE/contests/a30f3ec7-7df2-48dd-9722-fe0d464af83d/attempt" -b "<P3 세션 쿠키>"
+HTTP 200
+attempt-question 표지: 5개
+정상 요청: 성공 — 기대 「attempt-question 표지 있음」
+
+### 대조: T-VIS-9 (같은 함수·대회, 주인) (ST1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_setter_questions" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST1" -d '{"p_contest_id":"a30f3ec7-7df2-48dd-9722-fe0d464af83d"}'
+HTTP 200
+행 5개, 모두 correct_choice 있음: true
+정상 요청: 성공 — 기대 「정답이 있는 행」
+
+### 대조: T-VIS-12d (같은 함수·대회, 주인) (ST1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_attempt_list" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST1" -d '{"p_contest_id":"4fdd9edf-34d6-43d6-972d-990f56af3975"}'
+HTTP 200
+행 3개
+정상 요청: 성공 — 기대 「응시 행」
+
+### 대조: T-VIS-3·9 준비 (ST2 토큰으로 쓰기) (ST2)
+$ curl -X POST "$SB/rest/v1/rpc/qz_create_contest" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST2" -d '{"p_title":"시험-S12-대조-출제자2","p_starts_at":"2026-12-13T21:00:00+09:00","p_ends_at":"2026-12-13T22:00:00+09:00"}'
+HTTP 200
+"417339d2-d467-4d64-a9e2-c4dbb93d6360"
+정상 요청: 성공 — 기대 「대회 id」
+
+### 대조: T-VIS-8·9 준비 (ST2)
+$ curl -X POST "$SB/rest/v1/rpc/qz_save_source" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST2" -d '{"p_contest_id":"417339d2-d467-4d64-a9e2-c4dbb93d6360","p_text":"시험 자료: 가상의 마을 노을리\n노을리 다리는 돌 다섯 개로 쌓았다."}'
+HTTP 204
+
+정상 요청: 성공 — 기대 「200」
+
+### 대조: T-VIS-9 준비 (ST2)
+$ curl -X POST "$SB/rest/v1/rpc/qz_save_question" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST2" -d '{"p_contest_id":"417339d2-d467-4d64-a9e2-c4dbb93d6360","p_body":"노을리 다리는 돌 몇 개로 쌓았는가?","p_choices":["세 개","네 개","다섯 개","여섯 개"],"p_correct":3,"p_criterion":"","p_evidence":"노을리 다리는 돌 다섯 개로 쌓았다.","p_evidence_source":"시험용 가상 자료","p_origin":"manual"}'
+HTTP 200
+"db30d298-8383-4037-bce3-9218d851a346"
+정상 요청: 성공 — 기대 「문항 id」
+
+### 대조: T-VIS-3·9 (같은 함수, 자기 대회) (ST2)
+$ curl -X POST "$SB/rest/v1/rpc/qz_setter_questions" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST2" -d '{"p_contest_id":"417339d2-d467-4d64-a9e2-c4dbb93d6360"}'
+HTTP 200
+행 1개, correct_choice=3
+정상 요청: 성공 — 기대 「정답이 있는 행」
+
+### 대조: T-VIS-9 (같은 함수, 자기 대회) (ST2)
+$ curl -X POST "$SB/rest/v1/rpc/qz_setter_source" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_ST2" -d '{"p_contest_id":"417339d2-d467-4d64-a9e2-c4dbb93d6360"}'
+HTTP 200
+"시험 자료: 가상의 마을 노을리\n노을리 다리는 돌 다섯 개로 쌓았다."
+정상 요청: 성공 — 기대 「자료 글」
+
+### 대조: T-VIS-15·16 (ST2 쿠키) (ST2)
+$ curl "$SITE/" -b "<ST2 세션 쿠키>"
+HTTP 200
+「출제자2」 있음: true
+정상 요청: 성공 — 기대 「첫 화면에 출제자2로 보임」
+
+### 대조: T-SEC-3 rpc/qz_create_profile (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_create_profile" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_display_name":"시험-외부","p_role":"setter"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:역할은 이미 정했습니다(바꿀 수 없음)"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_create_contest (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_create_contest" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_title":"시험-외부","p_starts_at":"2026-12-20T10:00:00+09:00","p_ends_at":"2026-12-20T11:00:00+09:00"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:출제자만 대회를 열 수 있습니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_update_contest (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_update_contest" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_id":"2e09d311-f99f-4d05-9532-c66120c2bc8b","p_title":"x","p_starts_at":"2026-12-20T10:00:00+09:00","p_ends_at":"2026-12-20T11:00:00+09:00"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_save_source (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_save_source" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_contest_id":"2e09d311-f99f-4d05-9532-c66120c2bc8b","p_text":"x"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_save_question (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_save_question" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_contest_id":"2e09d311-f99f-4d05-9532-c66120c2bc8b","p_body":"x","p_choices":["a","b","c","d"],"p_correct":1,"p_criterion":"","p_evidence":"x","p_evidence_source":"x","p_origin":"manual"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_delete_question (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_delete_question" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_id":"375858b5-f024-4608-8274-e0fbb0aa4821"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_approve_question (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_approve_question" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_id":"375858b5-f024-4608-8274-e0fbb0aa4821"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_unapprove_question (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_unapprove_question" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_id":"375858b5-f024-4608-8274-e0fbb0aa4821"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_start_attempt (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_start_attempt" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_contest_id":"a30f3ec7-7df2-48dd-9722-fe0d464af83d"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:이미 응시했습니다(한 대회에 한 번만)"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_submit_attempt (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_submit_attempt" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_attempt_id":"375858b5-f024-4608-8274-e0fbb0aa4821","p_answers":{}}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 응시가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_record_leave (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_record_leave" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_attempt_id":"375858b5-f024-4608-8274-e0fbb0aa4821"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 응시가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_ai_begin (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_ai_begin" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_contest_id":"2e09d311-f99f-4d05-9532-c66120c2bc8b"}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:본인 대회가 아닙니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+### 대조: T-SEC-3 rpc/qz_ai_finish (같은 함수·인자, 로그인) (P1)
+$ curl -X POST "$SB/rest/v1/rpc/qz_ai_finish" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN_P1" -d '{"p_call_id":1,"p_ok":true}'
+HTTP 400
+{"code":"P0001","details":null,"hint":null,"message":"BLOCKED:호출 기록이 없습니다"}
+정상 요청: 성공 — 기대 「함수 권한 오류가 아님(함수가 실행됨)」
+
+## 대조 요약: 32/32 성공
+exit=0
+```
+</details>
+
+## 2. 차단 응답의 종류
+| 응답 종류 | 건수 |
+|---|---|
+| 권한 오류 42501, 표 권한 없음(401·403) | 18 |
+| 권한 오류 42501, 함수 실행 권한 없음(401) | 13 |
+| 0행(RLS로 걸러짐) | 9 |
+| BLOCKED(함수 안 검사, 400 P0001) | 4 |
+| 403 forbidden(Origin 검사) | 2 |
+| 401 막힘(로그인 필요, Route Handler) | 1 |
+| 405(메서드 없음) | 1 |
+| 입력 오류(22P02 uuid, PGRST102 JSON), 노출 없음 | 2 |
+| 307 이 앱 주소로만 보냄(T-AUTH-4) | 3 |
+| 200, 화면에 정답·단서 없음 / 문항 없음 | 6 / 3 |
+| 200, 자기 것만(배정 문항 6행, 자기 행, 자기 정답 번호) | 4 |
+| 200, 보안 헤더 있음 | 1 |
+| 200 정상 경로(대조): T-VIS-10 2건, T-VIS-14, T-SEC-8 이 앱 Origin | 4 |
+| **토큰 만료(JWT expired)** | **0** |
+
+- 「0행」 9건은 오류가 아니라 RLS가 행을 걸러 낸 결과다. 같은 토큰으로 다른 행은 읽혔다(1절 대조). 그래서 토큰 문제로 0행이 된 것이 아니다.
+토큰 만료(JWT expired, PGRST301·303)로 막힌 것: **0건**. 공격 출력 전체에서 `JWT expired` 문자열 0건. 공격 시각 09:14:56Z~09:15Z, 토큰 만료 09:50:54Z.
+
+<details><summary>공격별 표(71건)</summary>
+
+| 시험 (계정) | HTTP | 응답 종류 |
+|---|---|---|
+| T-AUTH-4a next=//evil.example (OUT) | 307 | 307 이 앱 주소로 보냄 |
+| T-AUTH-4b next=https://evil.example (OUT) | 307 | 307 이 앱 주소로 보냄 |
+| T-AUTH-4c next=/contests (OUT) | 307 | 307 이 앱 주소로 보냄 |
+| T-SEC-9 (OUT) | 200 | 200, 보안 헤더 있음 |
+| T-VIS-1 (OUT) | 401 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-2 (PRE) (P3, 응시 안 함) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-2 (LIVE) (P3, 응시 안 함) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-3 (PRE) (ST2, ST1 대회) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-3 (LIVE) (ST2, ST1 대회) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-3 (REVEALED) (ST2, ST1 대회) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-4 (P1, 응시함) | 200 | 200, 배정 문항 6행만 |
+| T-VIS-5a (P1) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-5b (P1) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-6 (P2, LIVE 응시 시작 전) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-7 select=correct_choice (P1, 공개 뒤) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-7 select=criterion (P1, 공개 뒤) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-7 select=evidence (P1, 공개 뒤) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-7 select=evidence_source (P1, 공개 뒤) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-7 select=* (P1, 공개 뒤) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-8 (OUT) (OUT) | 401 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-8 (P1) (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-8 (ST2) (ST2) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-9 qz_setter_questions (ST2, ST1 대회) | 400 | BLOCKED(함수 안 검사): 본인 대회가 아닙니다 |
+| T-VIS-9 qz_setter_source (ST2, ST1 대회) | 400 | BLOCKED(함수 안 검사): 본인 대회가 아닙니다 |
+| T-VIS-10 qz_setter_questions (ST1, 자기 대회) | 200 | 200 정상 경로(대조) |
+| T-VIS-10 qz_setter_source (ST1, 자기 대회) | 200 | 200 정상 경로(대조) |
+| T-VIS-11 (공개 뒤) (P1) | 200 | 200, 자기 문항 정답 번호만(기준·근거 없음) |
+| T-VIS-12a (OUT) | 401 | 권한 오류 42501(표 권한 없음) |
+| T-VIS-12b (P2) | 200 | 200, 자기 행만 |
+| T-VIS-12c (ST2) | 200 | 0행(RLS로 걸러짐) |
+| T-VIS-12d qz_attempt_list (ST2) | 400 | BLOCKED(함수 안 검사): 본인 대회가 아닙니다 |
+| T-VIS-13 (P1) | 200 | 200, 자기 행만 |
+| T-VIS-14 (ST1) | 200 | 200 정상 경로(대조) |
+| T-VIS-15 /contests/REVEALED (OUT) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-15 /contests/REVEALED (P1) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-15 /contests/LIVE (P3) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-15 /contests/LIVE (ST2) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-15 /contests/LIVE (OUT) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-15 /contests/PRE (ST2) | 200 | 200, 화면에 정답·단서 없음 |
+| T-VIS-16 /contests/LIVE/attempt (OUT) | 200 | 200, 문항 없음 |
+| T-VIS-16 /contests/LIVE/attempt (P3) | 200 | 200, 문항 없음 |
+| T-VIS-16 /contests/LIVE/attempt (ST2) | 200 | 200, 문항 없음 |
+| T-SEC-1 PATCH score (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-1 PATCH submitted_at (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-1 PATCH started_at (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-1 PATCH is_late (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-1 POST qz_attempts (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-2 POST qz_profiles (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-2 DELETE qz_profiles(P2) (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-2 PATCH 자기 role (P1) | 403 | 권한 오류 42501(표 권한 없음) |
+| T-SEC-3 rpc/qz_create_profile (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_create_contest (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_update_contest (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_save_source (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_save_question (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_delete_question (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_approve_question (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_unapprove_question (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_start_attempt (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_submit_attempt (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_record_leave (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_ai_begin (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 rpc/qz_ai_finish (OUT) | 401 | 권한 오류 42501(함수 실행 권한 없음) |
+| T-SEC-3 /api/attempts/<id>/leave (OUT) | 401 | 401 막힘(로그인 필요) |
+| T-SEC-7 잘못된 uuid (P1) | 400 | 입력 오류 22P02(invalid input syntax for type uuid: \) |
+| T-SEC-7 없는 대회 (P1) | 400 | BLOCKED(함수 안 검사): 이 대회에 응시한 기록이 없습니다 |
+| T-SEC-7 형식이 틀린 JSON (P1) | 400 | 입력 오류 PGRST102(Empty or invalid json) |
+| T-SEC-8 Origin evil (P3) | 403 | 403 forbidden(Origin 검사) |
+| T-SEC-8 Origin 없음 (P3) | 403 | 403 forbidden(Origin 검사) |
+| T-SEC-8 이 앱 Origin (P3) | 200 | 200 +1(정상 경로 대조) |
+| T-SEC-8 GET (P3) | 405 | 405(메서드 없음) |
+
+</details>
+
+## 3. T-SEC-4(AI 호출 제한, 기록 미리 넣기) — 일부만 실행
+- **방법:** ai-draft 버튼과 같은 서버 액션(`sourceOrDraft`)을 화면 없이 직접 보냈다(`tests/attack/t-sec-4.mjs`).
+  - 쿠키는 같은 토큰 파일의 세션이다.
+  - 인자는 React `encodeReply`로 인코딩했다. 브라우저 폼이 보내는 형식과 같다.
+- **계정:** TEST-PLAN은 시험 사용자 TS-A를 쓰라고 한다. 하지만 계정을 새로 만드는 것은 따로 허락이 필요해 만들지 않았다. 대신 출제자2와, 위에서 만든 출제자2의 시험 대회를 썼다.
+  - 미리 넣은 기록은 시험이 끝나면 지운다.
+- **처음 실행의 실수(무효 처리):**
+  - 처음에는 FormData 이름을 `1_contestId`로 잘못 만들었다(실제는 `_1_contestId`).
+  - 그래서 대회 id가 읽히지 않아 「막힘: 대회가 없습니다」가 나왔다.
+  - 그 결과(⑤-2, ② 각 1번)는 무효로 하고, 인코딩을 고쳐 다시 보냈다. 아래가 다시 보낸 결과다.
+```
+
+### T-SEC-4 ⑤-1 응시자1이 출제자2 대회로 호출 (P1)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<P1 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=417339d2-d467-4d64-a9e2-c4dbb93d6360 -F _1_source=<151자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T09:22:09.538Z  HTTP 200
+응답의 result: 「실패: 출제자만 할 수 있습니다」
+
+### T-SEC-4 ⑤-2 출제자2가 출제자1 대회(PRE)로 호출 (ST2)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=2e09d311-f99f-4d05-9532-c66120c2bc8b -F _1_source=<151자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T09:22:14.157Z  HTTP 200
+응답의 result: 「실패: 본인 대회가 아닙니다. 아래 문항 칸에 직접 입력하세요」
+
+### T-SEC-4 ② 10분 안 기록 30건(제한 다 씀) (ST2)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=417339d2-d467-4d64-a9e2-c4dbb93d6360 -F _1_source=<151자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T09:22:19.592Z  HTTP 200
+응답의 result: 「실패: 호출 제한(10분에 30회). 아래 문항 칸에 직접 입력하세요」
+```
+- **DB(MCP):**
+  - ② 전: 출제자2 기록 10분 안 30건(id 32~61)
+  - ② 뒤: 10분 안 30건, 전체 30건, max id 61 → **늘지 않음**(qz_ai_begin이 행을 넣기 전에 막음)
+  - ⑤ 전후: 응시자1 0건, 출제자2는 ② 준비분만
+- **판정**
+
+| 경우 | 응답 | 기대 | 판정 |
+|---|---|---|---|
+| ⑤-1 P1이 호출 | 「실패: 출제자만 할 수 있습니다」 | 「막힘」, 호출 0 | 막힘(문구는 아래) |
+| ⑤-2 ST2가 남의 대회로 호출 | 「실패: 본인 대회가 아닙니다…」 | 「막힘」, 호출 0 | 막힘(문구는 아래) |
+| ② 10분 30건 | 「실패: 호출 제한(10분에 30회)…」, 행 수 그대로 | 「실패: 호출 제한」, 호출 0 | 통과 |
+
+- **기대와 다른 점(문구):** TEST-PLAN ⑤는 「막힘」을 기대했지만, 화면 문구는 「실패: …」였다.
+  - 코드(`lib/actions/questions.ts` 23행)가 AI 경로에서 「막힘」을 「실패」로 바꾸기 때문이다.
+  - 호출은 막혔다. 다만 문구가 공고 2.6절의 결과 규칙(막힘/실패)에 맞는지는 아직 판단하지 않았다(확인 안 함). 고치지 않았다.
+- **OpenRouter를 부르지 않았는지:**
+  - `qz_ai_calls` 행 수: 늘지 않음(위).
+  - Vercel 함수 로그의 `[openrouter] request` 줄: 확인 안 함(이 PC에 Vercel CLI가 없음).
+  - OpenRouter 대시보드 Activity: 확인 안 함.
+- **아직 안 한 것:** ③ 하루 200건, ④ 20,001자, ① 경계 아래(실제 호출 1회).
+  - 21:03에 ③용 기록 200건(id 62~261, 오늘이고 10분보다 오래됨)을 넣었다. 그런데 토큰이 18:50에 만료되어 요청을 보내지 못했다.
+  - **이 200건 때문에 지금 출제자2는 오늘 AI 초안을 쓸 수 없다.** 시험을 마치면 지운다.
+
+## 4. T-SEC-5(XSS) — 일부만 실행
+- 시험 데이터: 출제자2로 MCP에서 RPC를 불러 만들었다. 대회 「시험-XSS `<img src=x onerror=alert(1)>` `<script>alert(1)</script>`」(`d38cc58e…`, 21:06~22:06)에 승인 문항 1개가 있다.
+  - 본문에 두 문자열을 넣었다.
+  - 선택지 1·2에 하나씩 넣었다.
+- 확인: Playwright로 `page.on('dialog')` 횟수, `img[src="x"]` 요소 수, 글자 그대로 보이는지를 봤다.
+
+| 화면 | 계정 | HTTP | 대화상자 | img[src=x] | 글자 그대로 |
+|---|---|---|---|---|---|
+| 첫 화면(대회 목록) | 로그인 안 함 | 200 | 0 | 0 | 예(`<img…>`, `<script>…` 모두) |
+| 대회 화면 | 로그인 안 함 | 200 | 0 | 0 | 예 |
+| 첫 화면 | 출제자1(기존 Playwright 창) | 200 | 0 | 0 | 예 |
+| 대회 화면 | 출제자1 | 200 | 0 | 0 | 예 |
+
+- **확인 안 함:**
+  - 문항 본문·선택지가 보이는 응시 화면과 출제자 화면은 로그인이 필요하다. 앱 안 창의 로그인이 풀려 있었고, 클로드는 비밀번호를 넣지 않는다.
+  - 표시 이름에 넣기: 기존 계정의 이름은 바꿀 함수가 없다. 새 계정은 만들지 않았다.
+- (`/contests` 주소는 404이다. 대회 목록은 첫 화면에 있다.)
