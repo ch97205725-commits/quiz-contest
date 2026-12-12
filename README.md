@@ -33,6 +33,12 @@ DB 정의 파일은 `db/migrations/`에 번호 순으로 있다(마감 판은 `d
 | `qz_attempt_questions` (새 테이블) | `attempt_id`, `contest_id`, `question_id`, `position`, `choice_order` | 응시마다 섞은 문항·선택지 순서를 저장해 새로 고침에도 유지 |
 | `qz_ai_calls` (새 테이블) | `id`, `user_id`, `contest_id`, `created_at`, `ok` | AI 초안 호출 횟수 제한 |
 
+## 알려진 한계
+- **이탈 횟수(해결하지 못함):** 같은 탭에서 다른 사이트(예: google.com)로 갔다가 뒤로 돌아오면, 한 번 떠난 것인데 Edge에서 +3으로 세어진다(기대 +1).
+  - 새로 고침은 세지 않고(0), 다른 탭으로 옮겨 갔다 오면 1번으로 센다(Edge, 판 `caeacbb`).
+  - 서버는 2초 안에 다시 온 기록을 무시한다(`qz_record_leave`, 마이그레이션 007). 하지만 그보다 간격이 긴 중복은 막지 못한다.
+  - 원인은 확인하지 못했다. 고치려 한 판(`344af0c`)은 탭 전환까지 2번으로 세어 되돌렸다. 경과는 `report/cases.md` 사례 7에 있다.
+
 ## 단계별 문서
 
 `docs/PRD.md`, `docs/DESIGN.md`, `docs/PLAN.md`, `docs/TEST-PLAN.md`(기본 경로)
