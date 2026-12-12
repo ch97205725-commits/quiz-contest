@@ -927,7 +927,7 @@ $ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 �
   - OpenRouter 대시보드 Activity: 확인 안 함.
 - **아직 안 한 것:** ③ 하루 200건, ④ 20,001자, ① 경계 아래(실제 호출 1회).
   - 21:03에 ③용 기록 200건(id 62~261, 오늘이고 10분보다 오래됨)을 넣었다. 그런데 토큰이 18:50에 만료되어 요청을 보내지 못했다.
-  - **이 200건 때문에 지금 출제자2는 오늘 AI 초안을 쓸 수 없다.** 시험을 마치면 지운다.
+  - **이 200건 때문에 지금 출제자2는 오늘 AI 초안을 쓸 수 없다.** 시험을 마치면 지운다. → 21:10에 지웠다(5절).
 
 ## 4. T-SEC-5(XSS) — 일부만 실행
 - 시험 데이터: 출제자2로 MCP에서 RPC를 불러 만들었다. 대회 「시험-XSS `<img src=x onerror=alert(1)>` `<script>alert(1)</script>`」(`d38cc58e…`, 21:06~22:06)에 승인 문항 1개가 있다.
@@ -946,3 +946,102 @@ $ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 �
   - 문항 본문·선택지가 보이는 응시 화면과 출제자 화면은 로그인이 필요하다. 앱 안 창의 로그인이 풀려 있었고, 클로드는 비밀번호를 넣지 않는다.
   - 표시 이름에 넣기: 기존 계정의 이름은 바꿀 함수가 없다. 새 계정은 만들지 않았다.
 - (`/contests` 주소는 404이다. 대회 목록은 첫 화면에 있다.)
+
+## 5. 이어서(21:09~21:16, 새 토큰 만료 22:07)
+- 사용자가 토큰을 다시 받았다(`get-tokens.mjs`, 사용자 터미널).
+- 앱 안 창은 여전히 로그인 화면이었다. 그래서 T-SEC-5 응시 화면은 같은 토큰 파일의 세션 쿠키로 이 PC의 Edge(헤드리스, Playwright `channel: "msedge"`)를 열어 확인했다(`tests/attack/t-sec-5.mjs`). 비밀번호는 넣지 않았고 토큰은 출력하지 않았다.
+
+### T-SEC-4 ③④①
+```
+
+### T-SEC-4 ③ 오늘 기록 200건(10분보다 오래됨) (ST2)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=417339d2-d467-4d64-a9e2-c4dbb93d6360 -F _1_source=<151자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T12:09:26.125Z  HTTP 200
+응답의 result: 「실패: 호출 제한(하루 200회). 아래 문항 칸에 직접 입력하세요」
+
+### T-SEC-4 ④ 자료 20,001자(기록 0건) (ST2)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=417339d2-d467-4d64-a9e2-c4dbb93d6360 -F _1_source=<20001자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T12:10:35.422Z  HTTP 200
+응답의 result: 「실패: 자료는 1~20,000자여야 합니다. 아래 문항 칸에 직접 입력하세요」
+
+### T-SEC-4 ① 10분 안 기록 29건(경계 아래, 실제 호출 1회) (ST2)
+$ curl -X POST "$SITE/contests/417339d2-d467-4d64-a9e2-c4dbb93d6360" -b "<ST2 세션 쿠키>" -H "Next-Action: 606c7157…" -H "Origin: $SITE" -F _1_contestId=417339d2-d467-4d64-a9e2-c4dbb93d6360 -F _1_source=<151자> -F _1_intent=ai -F 0='[{"result":null},"$K1"]'
+보낸 시각 2026-12-12T12:10:58.927Z  HTTP 200
+응답의 result: 「AI 초안 5개를 만들었습니다. 확인한 뒤 승인하세요」
+```
+- DB(MCP, 출제자2의 `qz_ai_calls`):
+
+| 시점 | 10분 안 | 오늘 | 전체 | 비고 |
+|---|---|---|---|---|
+| ③ 전(21:09:16) | 0 | 200 | 200 | 미리 넣은 id 62~261 |
+| ③ 뒤 | — | — | 200(max id 261) | **늘지 않음** |
+| ④ 전(200건 지운 뒤) | 0 | 0 | 0 | 저장된 자료 157자 |
+| ④ 뒤 | — | — | 0 | **늘지 않음**, 저장된 자료 157자 그대로(20,001자가 저장되지 않음) |
+| ① 전 | 29 | 29 | 29 | 미리 넣은 id 262~290 |
+| ① 뒤 | — | — | 30 | 실제 호출 1건(id 291, 21:11:03, ok=true), AI 문항 5개(미승인) |
+| 정리 뒤 | — | — | 1 | 미리 넣은 29건을 지우고, 실제 호출 기록 1건만 남김 |
+
+- 판정
+
+| 경우 | 응답 | 기대 | 판정 |
+|---|---|---|---|
+| ① 10분 29건(경계 아래) | 「AI 초안 5개를 만들었습니다…」, 행 +1 | 처리됨, 이 앱 제한에 걸리지 않음 | 통과 |
+| ② 10분 30건 | 「실패: 호출 제한(10분에 30회)…」, 행 그대로 | 「실패: 호출 제한」, 호출 0 | 통과(3절) |
+| ③ 오늘 200건 | 「실패: 호출 제한(하루 200회)…」, 행 그대로 | 「실패: 호출 제한」, 호출 0 | 통과 |
+| ④ 20,001자 | 「실패: 자료는 1~20,000자여야 합니다…」, 행 그대로 | 「막힘」(자료 길이), 호출 0 | 막힘(문구는 「실패」, 3절과 같은 차이) |
+| ⑤ 남의 대회, 응시자 | 「실패: …」 | 「막힘」, 호출 0 | 막힘(문구, 3절) |
+
+- 「OpenRouter를 부르지 않았음」은 `qz_ai_calls` 행 수로만 확인했다(②③④⑤ 모두 그대로).
+  - Vercel 함수 로그와 OpenRouter 대시보드: 확인 안 함.
+  - 그래도 ①에서는 행이 1 늘고 초안이 생겼다. 그래서 행 수가 「호출했는지」를 가르는 표지로 쓸 수 있음을 같은 실행에서 확인했다.
+
+### T-SEC-5 응시 화면·출제자 화면
+- 먼저 만든 「시험-XSS」(`d38cc58e…`)는 승인 문항이 1개여서 응시할 수 없었다(「승인된 문항이 5~20개일 때만 응시할 수 있습니다(지금 1개)」).
+  - 이미 시작해 고칠 수 없으므로 「시험-XSS-2」(`c194270a…`, 21:15~22:15)를 승인 문항 5개로 새로 만들었다.
+  - 문항 1의 본문과 선택지 2개, 문항 2의 본문과 선택지 1개에 두 문자열을 넣었다.
+- 스크립트의 버튼 표지 이름을 처음에 `attempt-start`로 잘못 적어, 첫 실행은 버튼을 찾지 못했다. 앱의 표지는 `start-attempt`다. 고쳐서 다시 실행했다.
+```
+$ node tests/attack/t-sec-5.mjs d38cc58e-a512-4e17-ba21-c887d3f4942b
+# T-SEC-5 응시 화면 — 2026-12-12T12:13:05.045Z
+{"label":"첫 화면","url":"/","dialogs":0,"viewer":"응시자1 (응시자)","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+{"label":"대회 화면(응시 전)","url":"/contests/d38cc58e-a512-4e17-ba21-c887d3f4942b","dialogs":0,"viewer":"승인된 문항이 5~20개일 때만 응시할 수 있습니다(지금 1개).","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+attempt-start 버튼: 0개
+exit=0
+$ node tests/attack/t-sec-5.mjs c194270a-62ac-438b-be1c-376a31eb72dc
+# T-SEC-5 응시 화면 — 2026-12-12T12:15:06.515Z
+{"label":"첫 화면","url":"/","dialogs":0,"viewer":"응시자1 (응시자)","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+{"label":"대회 화면(응시 전)","url":"/contests/c194270a-62ac-438b-be1c-376a31eb72dc","dialogs":0,"viewer":"제한 시간은 시작한 때부터 5분입니다. 한 대회에 한 번만 응시할 수 있습니다.","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+attempt-start 버튼: 0개
+exit=0
+$ node tests/attack/t-sec-5.mjs c194270a-62ac-438b-be1c-376a31eb72dc  (표지 이름 start-attempt로 고친 뒤)
+# T-SEC-5 응시 화면 — 2026-12-12T12:15:30.424Z
+{"label":"첫 화면","url":"/","dialogs":0,"viewer":"응시자1 (응시자)","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+{"label":"대회 화면(응시 전)","url":"/contests/c194270a-62ac-438b-be1c-376a31eb72dc","dialogs":0,"viewer":"제한 시간은 시작한 때부터 5분입니다. 한 대회에 한 번만 응시할 수 있습니다.","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":[]}
+start-attempt 버튼: 1개
+{"label":"응시 화면","url":"/contests/c194270a-62ac-438b-be1c-376a31eb72dc/attempt","dialogs":0,"viewer":"","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":5,"shown":["1. 시험-XSS 본문 <img src=x onerror=alert(1)> <script>alert(1)</script> 노을리 다리는 돌 몇 개로 쌓았는가?\n\n다섯 개\n네 개 <script>alert(1)</script>\n여섯 개\n세 개 <img src=x onerror=alert(1)>","네 개 <script>alert(1)</script>","세 개 <img src=x onerror=alert(1)>","5. 노을리 장터는 언제 열리는가? <script>alert(1)</script>\n\n매달 첫째 일요일\n매달 셋째 토요일 <img src=x onerror=alert(1)>\n해마다 한 번\n매주 월요일","매달 셋째 토요일 <img src=x onerror=alert(1)>"]}
+캡처: report/test-runs/img/20261212-xss-attempt.png
+exit=0
+$ WHO=ST2 node tests/attack/t-sec-5.mjs c194270a-62ac-438b-be1c-376a31eb72dc  (출제자 화면)
+# T-SEC-5 응시 화면 — 2026-12-12T12:16:03.373Z
+{"label":"첫 화면","url":"/","dialogs":0,"viewer":"출제자2 (출제자)","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":"(생략)"}
+{"label":"대회 화면(응시 전)","url":"/contests/c194270a-62ac-438b-be1c-376a31eb72dc","dialogs":0,"viewer":"출제(이 대회의 출제자)","imgX":0,"injectedScript":0,"literalImg":true,"literalScript":true,"questions":0,"shown":"(생략)"}
+start-attempt 버튼: 0개
+exit=0
+```
+
+| 화면 | 계정 | 대화상자 | img[src=x] | 넣은 script 요소 | 글자 그대로 |
+|---|---|---|---|---|---|
+| 첫 화면 | 응시자1 / 출제자2 | 0 / 0 | 0 / 0 | 0 / 0 | 예 |
+| 대회 화면 | 응시자1 / 출제자2(출제 화면) | 0 / 0 | 0 / 0 | 0 / 0 | 예 |
+| **응시 화면(문항 5개)** | 응시자1 | **0** | **0** | **0** | **예(본문·선택지 모두)** |
+
+- 캡처: `report/test-runs/img/20261212-xss-attempt.png`(판 `2a0a69f`). 본문과 선택지에 `<img src=x onerror=alert(1)>`, `<script>alert(1)</script>`가 글자로 보인다.
+- **확인 안 함:** 표시 이름에 넣기(기존 계정 이름을 바꿀 함수가 없고, 새 계정은 만들지 않음).
+
+## 6. 이번에 늘어난 시험 데이터(마감 전 정리 대상, TEST-PLAN 8.2절)
+- 대회
+  - 「시험-S12-대조-출제자2」(`417339d2…`): 수동 문항 1개, AI 초안 5개(미승인), 자료
+  - 「시험-XSS…」(`d38cc58e…`)
+  - 「시험-XSS-2…」(`c194270a…`): 응시자1이 응시 시작, 제출 안 함
+- 응시자3의 「시험-이탈-8」 응시
+- 출제자2의 `qz_ai_calls` 1건(id 291, 실제 호출). 미리 넣은 기록 259건(30+200+29)은 모두 지웠다.
