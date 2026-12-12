@@ -12,7 +12,7 @@ const REF = new URL(SB).hostname.split(".")[0];
 // 대회(DB에서 확인한 id)
 const C = {
   REVEALED: "4fdd9edf-34d6-43d6-972d-990f56af3975", // 시험-기본기능-2: P1·P2·P3 응시, 정답 공개 지남
-  LIVE: "55e9f068-d36a-4462-aab3-480cba8685f2",     // 시험-이탈-5: 17:00~18:00 진행 중
+  LIVE: "a30f3ec7-7df2-48dd-9722-fe0d464af83d",     // 시험-이탈-8: 17:43~18:43 진행 중(P2·P3 응시 안 함)
   PRE: "2e09d311-f99f-4d05-9532-c66120c2bc8b",      // 시험-S12-시작전: 승인 5 + 미승인 1
   PRE_DRAFT: "375858b5-f024-4608-8274-e0fbb0aa4821",
 };
