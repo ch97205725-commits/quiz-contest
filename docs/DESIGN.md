@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.13 (2026-12-12) — 사례 7(이어서): 같은 탭에서 다른 페이지로 갔다가 돌아오면 1번 센다. 새로 고침과는 navigation type으로 구별(4.4절)
+- 판: v0.14 (2026-12-12) — 사례 7(이어서 2): Edge에서 탭 전환 1번이 여러 번으로 셈. 한 번 떠남은 1번, 1초 미만은 세지 않음, 같은 응시의 다른 탭은 세지 않음, 서버는 2초 안의 중복을 무시(`qz_attempts.last_leave_at`, 007)(3장·4.4절)
+- v0.13 (2026-12-12): 사례 7(이어서): 같은 탭에서 다른 페이지로 갔다가 돌아오면 1번 센다. 새로 고침과는 navigation type으로 구별(4.4절)
 - v0.12 (2026-12-12): 사례 7: 새로 고침·페이지 이동은 이탈로 세지 않는다(4.4절, 공고 2.2절 4번·8번)
 - v0.11 (2026-12-12): 이탈 전송을 fetch(keepalive)로(4.4절). 문항 수정 화면과 규칙 미리보기는 기본 기능 뒤로 미룸(구현 안 함)
 - v0.10 (2026-12-12): 사례 6: 화면 사이 이동은 전체 페이지 이동으로 한다(4.1절). 클라이언트 이동은 이전 화면을 숨긴 채 DOM에 남겨 채점 표지가 겹친다
@@ -136,6 +137,7 @@ erDiagram
 | **score** | smallint | NULL = 미제출, 0~20, 지각이면 0(CHECK `not is_late or score = 0`) |
 | is_late | boolean | NOT NULL default false |
 | leave_count | integer | NOT NULL default 0, CHECK ≥ 0 |
+| last_leave_at | timestamptz | NULL. 마지막으로 이탈을 센 시각(`qz_record_leave`의 2초 중복 무시용, 007). 공고 2.7.3항 열에 더한 것 |
 | | | **UNIQUE(contest_id, player_id)** — 1회 응시(R-ATT-3, S-6) |
 | | | CHECK(submitted_at IS NULL) = (score IS NULL) |
 | | | CHECK(NOT is_late OR coalesce(score, -1) = 0) — 지각이면 반드시 제출됐고 0점 |
@@ -234,7 +236,7 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 | `qz_start_attempt(contest_id)` | authenticated | role=player, starts_at ≤ now() < ends_at, 승인 문항 5~20, 기존 응시 없음 | 응시 생성 + 문항 순서·선택지 순서를 무작위로 섞어 qz_attempt_questions에 저장(R-ATT-1~5) |
 | `qz_attempt_view(attempt_id)` | authenticated | 본인 응시 | 보이는 순서의 문항과 섞은 선택지(원래 번호 포함), started_at, now(), 제출 여부, leave_count. 정답 없음. 제한 시간이 지나도 반환(R-TIME-3) |
 | `qz_submit_attempt(attempt_id, answers jsonb)` | authenticated | 본인 응시, 미제출, 각 문항이 그 응시에 배정됨·중복 없음, choice 1~4 | 3.7절 채점. 지각이면 is_late=true, score=0 |
-| `qz_record_leave(attempt_id)` | authenticated | 본인 응시, 미제출 | leave_count = leave_count + 1, 새 값 반환(R-LEAVE-1, S-14) |
+| `qz_record_leave(attempt_id)` | authenticated | 본인 응시, 미제출 | leave_count = leave_count + 1, 새 값 반환(R-LEAVE-1, S-14). 직전에 센 때(`last_leave_at`)부터 2초가 안 되었으면 늘리지 않고 지금 값을 반환(브라우저 쪽 중복 호출 방어, 007) |
 | `qz_my_answers(contest_id)` | authenticated | 본인 응시가 제출됨 | 점수, 지각 여부, 문항별(보인 순서) 본문·내 선택. **now() ≥ ends_at + 5분일 때만** 정답 선택지 추가(R-MY-1·2, R-VIS-6) |
 | `qz_leaderboard(contest_id)` | anon, authenticated | 없음 | 3.8절 |
 | `qz_ai_begin(contest_id)` | authenticated | 본인 대회, 시작 전, 자료 저장됨(1~20,000자), **호출 제한**(10분 안 30회 미만, 한국 시각 오늘 0시부터 200회 미만) | `qz_ai_calls`에 1행(`ok` = NULL)을 넣고 그 id를 돌려준다. 서버는 이 함수가 통과한 뒤에만 OpenRouter를 부른다(5장 3번). 같은 사용자의 동시 요청은 프로필 행을 `for update`로 잠가 차례로 센다 |
@@ -405,12 +407,16 @@ tests/                       단위·E2E·직접 요청 공격 시험
 
 ### 4.4 화면 이탈 기록
 
-- 응시 화면의 클라이언트 컴포넌트가 「화면에 있음 → 벗어남」 전환 때 1번 센다: `document.visibilitychange`(hidden) 또는 `window.blur` 중 먼저 온 것. 다시 `visible`이고 `focus`가 돌아오기 전까지는 더 세지 않는다(탭 전환 1번이 2번으로 세지지 않게).
-- **새로 고침은 세지 않고, 다른 페이지로 갔다가 돌아오면 1번 센다**(공고 2.2절 4번은 새로 고침을 같은 응시를 이어 푸는 동작으로, 8번은 이탈을 「다른 탭이나 창으로 옮겨 감」으로 다룬다. 같은 탭에서 검색 사이트로 갔다가 돌아오는 것도 이탈이다).
-  - 페이지가 내려갈 때는 `beforeunload`·`pagehide`가 hidden·blur보다 먼저 온다. 이 둘이 오면 「떠나는 중」으로 표시하고, 그동안 오는 hidden·blur는 바로 세지 않는다. 이동이 취소되어 페이지가 남으면 1초 뒤 표시를 지운다.
-  - `pagehide` 때 `sessionStorage`에 「이 응시 화면을 떠났음」 표시(`attempt-left:<attempt_id>`)를 남긴다.
-  - 응시 화면이 다시 열리면 표시를 지우고, `performance.getEntriesByType('navigation')[0].type`이 `reload`면 세지 않는다. `navigate`·`back_forward`면 1번 센다. 뒤로 가기 캐시에서 되살아나면(`pageshow`의 `persisted`) 표시가 있을 때 1번 센다.
+- **무엇을 세나:** 응시 화면을 벗어나 다른 탭이나 창으로 옮겨 간 것(공고 2.2절 8번)과, 같은 탭에서 다른 페이지(검색 사이트 등)로 갔다가 돌아온 것. 한 번 떠났다 돌아오기까지를 **1번**으로 센다. 새로 고침(2.2절 4번), 탭 닫기, 같은 응시를 연 다른 탭으로 옮긴 것, 1초 미만의 깜빡임은 세지 않는다.
+- **벗어남 감지:** `visibilitychange`(hidden) 또는 `window.blur`가 오면 바로 세지 않고 1초를 기다린다. 그때도 벗어나 있으면(hidden이거나 포커스 없음) 1번 센다. 1초 안에 다시 보이고 포커스가 돌아오면 취소한다(Edge·Windows의 짧은 포커스 깜빡임 대비).
+- **돌아옴:** 한 번 센 뒤에는 돌아올 때까지 더 세지 않는다. hidden으로 떠났으면 `visible`이 되면 돌아온 것으로 본다. blur만으로 떠났으면 `focus`가 돌아오면 돌아온 것으로 본다. DevTools처럼 포커스가 페이지 밖에 있어도 탭이 다시 보이면 다음 이탈을 셀 수 있게 하려는 것이다.
+- **같은 응시의 다른 탭:** 응시 화면은 보일 때 `localStorage`의 `attempt-visible:<attempt_id>`에 `{tab, state:'visible'}`을 적는다. 1초 뒤 셀 때, 다른 탭이 이 응시를 보이는 중이면 세지 않는다.
+- **새로 고침과 페이지 이동:**
+  - 페이지가 내려갈 때는 `beforeunload`·`pagehide`가 hidden·blur보다 먼저 온다. 이 둘이 오면 「떠나는 중」으로 표시하고 기다리던 셈을 취소한다. 이동이 취소되어 페이지가 남으면 1초 뒤 표시를 지운다.
+  - `pagehide` 때 `sessionStorage`의 `attempt-left:<attempt_id>`에 표시를 남긴다. 이번 떠남을 이미 셌으면(예: 주소창을 눌러 blur로 센 뒤 다른 사이트로 감) `counted`, 아니면 `1`이다.
+  - 응시 화면이 다시 열리면 표시를 지운다. 표시가 `1`이고 `performance.getEntriesByType('navigation')[0].type`이 `reload`가 아니면(`navigate`·`back_forward`) 1번 센다. 뒤로 가기 캐시에서 되살아나면(`pageshow`의 `persisted`) 같은 검사를 한다.
   - 탭 닫기는 세지 않는다(`sessionStorage`가 탭과 함께 사라진다). 제출한 뒤에는 표시를 남기지도 세지도 않는다.
+- **서버의 마지막 방어:** `qz_record_leave`는 직전에 센 때부터 2초 안의 호출은 늘리지 않는다(브라우저가 어떤 이유로 같은 떠남을 여러 번 보내도 1번).
 - 전송: `fetch('/api/attempts/{id}/leave', {method:'POST', keepalive:true})`(탭이 닫혀도 전송되고, `sendBeacon`과 달리 응답을 읽을 수 있음). Route Handler는 쿠키 세션으로 `qz_record_leave`를 부르고 새 값을 돌려준다. 화면 숫자는 서버 값으로 맞춘다.
 - **CSRF 방어(S-26)**: 이 Route Handler는 서버 액션이 아니므로 Next.js의 서버 액션 Origin 검사를 받지 못한다. 그래서 직접 검사한다.
   1. `POST`만 받는다(그 밖은 405).
