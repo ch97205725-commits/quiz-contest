@@ -38,3 +38,6 @@ playwright-report/
 
 # Playwright MCP 스냅숏·캡처(제출용 캡처는 report/로 옮겨 커밋)
 .playwright-mcp/
+
+# S12 공격 시험 토큰(사용자가 get-tokens.mjs로 만듦)
+.attack-tokens.json
