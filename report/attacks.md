@@ -34,7 +34,7 @@
 - 그래서 `SITE_URL=https://quiz-contest-silk.vercel.app`을 앞에 붙여 다시 실행했다. Node의 `--env-file`은 이미 있는 환경 변수를 덮지 않는다.
 - 스크립트의 LIVE 대회를 「시험-이탈-5」(18:00에 끝남)에서 「시험-이탈-8」로 바꿨다.
 - 출력에서 비밀 값을 찾아봤다. JWT, publishable·secret 키, 메일 주소 모양은 0건이다.
-- **남긴 시험 데이터:** T-SEC-8 준비로 P3가 LIVE에 응시를 시작했다(응시 id `78dbdca6…`, `leave_count` 1, 제출 안 함). 마감 전 정리(TEST-PLAN 8.2절) 대상이다.
+- **남긴 시험 데이터:** T-SEC-8 준비로 P3가 LIVE에 응시를 시작했다(응시 id `78dbdca6…`, `leave_count` 1, 제출 안 함). 마감 전 정리(TEST-PLAN 8.2절) 대상이다. → 2026-12-13 23:58 정리함(`report/test-runs/20261213-2355-S14-cleanup.md`)
 
 ## 쓰기 공격 뒤 DB 확인(Supabase MCP `execute_sql`, 18:15:49)
 ```
@@ -1038,7 +1038,7 @@ exit=0
 - 캡처: `report/test-runs/img/20261212-xss-attempt.png`(판 `2a0a69f`). 본문과 선택지에 `<img src=x onerror=alert(1)>`, `<script>alert(1)</script>`가 글자로 보인다.
 - **확인 안 함:** 표시 이름에 넣기(기존 계정 이름을 바꿀 함수가 없고, 새 계정은 만들지 않음).
 
-## 6. 이번에 늘어난 시험 데이터(마감 전 정리 대상, TEST-PLAN 8.2절)
+## 6. 이번에 늘어난 시험 데이터(마감 전 정리 대상, TEST-PLAN 8.2절) → 2026-12-13 23:58 정리함(`report/test-runs/20261213-2355-S14-cleanup.md`)
 - 대회
   - 「시험-S12-대조-출제자2」(`417339d2…`): 수동 문항 1개, AI 초안 5개(미승인), 자료
   - 「시험-XSS…」(`d38cc58e…`)
