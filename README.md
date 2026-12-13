@@ -6,10 +6,26 @@ https://quiz-contest-silk.vercel.app
 
 - 화면 하단의 `판`(build-sha)은 배포된 커밋의 앞 7자리다.
 - 제출자: 1990 최현지
+- 시각은 모두 한국 시각으로 넣고 보인다. 시각 판정(시작·종료·5분 제한·정답 공개)은 DB 시각으로 한다.
 
 ## 쓰는 법
 
-(구현 중. 마감 전 S14에서 역할마다 3줄 안팎으로 채운다.)
+처음 로그인하면(이메일 또는 「깃허브로 로그인」) 표시 이름과 역할(출제자·응시자)을 한 번 고른다. 역할은 바꿀 수 없다.
+
+**출제자**
+1. 첫 화면의 「대회 개최」에서 이름과 시작·종료 시각(6분~24시간)을 넣고 저장한다.
+2. 대회 화면에서 자료를 저장하고, 문항을 손으로 넣거나 「AI로 초안 만들기」로 만든 뒤 초안 카드에서 「승인」한다. 근거 문장이 자료에 그대로 없거나 규칙을 어기면 「막힘: …」이 나온다.
+3. 승인 문항이 5~20개면 응시할 수 있다. 시작 뒤에는 고칠 수 없고, 응시 목록에서 점수와 화면 이탈 횟수를 본다.
+
+**응시자**
+1. 진행 중인 대회 화면에서 「응시 시작」을 누른다. 한 대회에 한 번, 5분 안에 낸다(문항·선택지는 섞여 나오고, 남은 시간은 서버 시각 기준).
+2. 「답안 제출」을 누르면 「제출: 점수 N」이 나온다. 5분이 지나서 내면 「지각」으로 0점이고 순위표에 오르지 않는다.
+3. 대회 화면에서 내 답안과 점수를 보고, 정답은 공개 시각(종료 5분 뒤)부터 본다.
+
+**외부인(로그인하지 않음)**
+1. 첫 화면에서 모든 대회 목록(시작 전·진행 중·종료)을 본다.
+2. 대회 이름을 누르면 대회 화면에서 시각과 순위표(이름·점수·풀이 시간)를 본다.
+3. 응시하려면 첫 화면에서 로그인한다.
 
 ## 접근 제한 방식
 
@@ -17,21 +33,27 @@ https://quiz-contest-silk.vercel.app
 
 - 서버 코드가 로그인한 사용자의 데이터만 골라 필요한 열만 내려보낸다(강의 7장).
 - Supabase에 직접 요청해도 테이블 권한(GRANT)과 RLS가 막는다. 쓰기는 규칙을 검사하는 `SECURITY DEFINER` 함수로만 한다(강의 8장).
-- 자세한 설계: `docs/DESIGN.md` 1장, 3.3~3.5절
+- 자세한 설계: `docs/DESIGN.md` 1장, 3.3~3.5절. 직접 요청 공격 시험 결과: `report/attacks.md`
 
 ## DB 구조(공고 2.7.3항 목록에서 바꾼 것)
 
-DB 정의 파일은 `db/migrations/`에 번호 순으로 있다(마감 판은 `db/schema.sql`로 내보냄). 2.7.3항의 테이블과 열 이름은 그대로 두었고, 아래를 더했다.
+DB 정의는 `db/schema.sql`(마감 때 Supabase에서 내보낸 판)이고, 변경 이력은 `db/migrations/001~008`에 번호 순으로 있다.
+2.7.3항의 테이블과 열 이름은 그대로 두었고(`qz_profiles.role`도 그대로), 옮기거나 나눈 것은 없다. 아래 테이블과 열을 더했다.
 
-| 테이블 | 더한 것 | 까닭 |
+| 테이블 | 더한 열 | 까닭 |
 |---|---|---|
-| `qz_profiles` | `created_at` | |
-| `qz_contests` | `created_at` | |
-| `qz_questions` | `criterion`, `evidence`, `evidence_source`(판단 기준·근거 문장·근거의 출처), `origin`(manual/ai), `created_at` | 승인 규칙(공고 2.5절). 이 열들과 `correct_choice`는 열 권한으로 가림 |
-| `qz_attempts` | `is_late`, `leave_count` | 지각 제출, 화면 이탈 횟수 |
-| `qz_contest_sources` (새 테이블) | `contest_id`, `source_text`, `updated_at` | 대회 자료를 비밀로 따로 둠(권한 없음, 출제자는 함수로만 읽음) |
-| `qz_attempt_questions` (새 테이블) | `attempt_id`, `contest_id`, `question_id`, `position`, `choice_order` | 응시마다 섞은 문항·선택지 순서를 저장해 새로 고침에도 유지 |
-| `qz_ai_calls` (새 테이블) | `id`, `user_id`, `contest_id`, `created_at`, `ok` | AI 초안 호출 횟수 제한 |
+| `qz_profiles` | `created_at` | 프로필을 만든 시각 |
+| `qz_contests` | `created_at` | 대회를 만든 시각 |
+| `qz_questions` | `criterion`, `evidence`, `evidence_source`(판단 기준·근거 문장·근거의 출처), `origin`(`manual`/`ai`), `created_at` | 승인 규칙(공고 2.5절). 이 열들과 `correct_choice`는 열 권한으로 응시자에게 가림 |
+| `qz_attempts` | `is_late`, `leave_count`, `last_leave_at` | 지각 제출, 화면 이탈 횟수, 이탈 기록의 2초 중복 무시(007) |
+
+| 새 테이블 | 열 | 까닭 |
+|---|---|---|
+| `qz_contest_sources` | `contest_id`, `source_text`, `updated_at` | 대회 자료를 따로 둠(테이블 권한 없음, 출제자는 함수로만 읽음) |
+| `qz_attempt_questions` | `attempt_id`, `contest_id`, `question_id`, `position`, `choice_order` | 응시마다 섞은 문항·선택지 순서를 저장해 새로 고침에도 유지, 다른 대회 문항 배정을 FK로 막음 |
+| `qz_ai_calls` | `id`, `user_id`, `contest_id`, `created_at`, `ok` | AI 초안 호출 횟수 제한(10분 30회, 하루 200회) |
+
+`qz_responses`는 2.7.3항의 열(`attempt_id`, `question_id`, `choice`) 그대로다. 열의 뜻과 제약은 `docs/DESIGN.md` 3장과 `report/report.md` 6장에 있다.
 
 ## 알려진 한계
 - **이탈 횟수(해결하지 못함):** 같은 탭에서 다른 사이트(예: google.com)로 갔다가 뒤로 돌아오면, 한 번 떠난 것인데 Edge에서 +3으로 세어진다(기대 +1).
@@ -41,7 +63,15 @@ DB 정의 파일은 `db/migrations/`에 번호 순으로 있다(마감 판은 `d
 - **제출 직후 점수(감수):** 한 사람이 여러 계정으로 응시하면, 제출 직후 보이는 점수로 어떤 답이 맞았는지 좁힐 수 있다.
   - 공고 2.3절 2번이 「제출한 뒤 자기 점수를 바로 확인」하게 요구하므로 점수는 감추지 않는다. 문항별 정답은 공개 시각(종료 5분 뒤) 전에 주지 않는다.
   - 검토 지적과 판단은 `report/reviews.md`(S4)와 `report/report.md` 9.2절에 있다.
+- **이탈 기록은 Production 주소에서만:** 이탈 기록 API는 `Origin`이 Production 주소와 같을 때만 받으므로 Vercel Preview 배포에서는 403이 된다.
+- **확인하지 못한 것:** Supabase의 유출 비밀번호 검사 설정, OpenRouter 자체가 실패할 때(키 오류·시간 초과)의 배포 앱 표시(`report/report.md` 9.3절).
 
 ## 단계별 문서
 
-`docs/PRD.md`, `docs/DESIGN.md`, `docs/PLAN.md`, `docs/TEST-PLAN.md`(기본 경로)
+모두 공고 3.3절 2번의 기본 경로에 있다.
+
+- PRD: `docs/PRD.md`
+- 설계: `docs/DESIGN.md`
+- 구현 계획: `docs/PLAN.md`
+- 시험 계획: `docs/TEST-PLAN.md`
+- 보고서: `report/report.md`(PDF: `report/report.pdf`, 빌드 스크립트 `report/build/`), 사례 기록 `report/cases.md`, 검토 기록 `report/reviews.md`, 실행 기록 `report/test-runs/`
