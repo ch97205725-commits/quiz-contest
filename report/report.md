@@ -180,9 +180,11 @@ PLAN과 TEST-PLAN은 S4(2026-12-11)까지 개정했다. S5 이후 단계의 결�
 1. 00:09:12 `browser_navigate`로 배포 주소 `https://quiz-contest-silk.vercel.app/`를 열었다. 결과는 `Page Title: 퀴즈 대회`였다.
 2. 00:09:15 `browser_click`으로 `[data-testid="login-github"]` 단추를 눌렀다. 00:09:18의 결과는 `Page URL: https://github.com/login?client_id=…`, `Page Title: Sign in to GitHub · GitHub`였다. 주소 안의 `redirect_to`는 배포 주소의 `/auth/callback`이었고, `redirect_uri`는 Supabase 프로젝트의 `/auth/v1/callback`이었다.
 
-[캡처: 4.1 — 대화 화면에서 Playwright MCP `browser_navigate`(배포 주소)와 `browser_click`(`login-github`)을 부르고, 결과 `Page URL: https://github.com/login?…`과 `Page Title: Sign in to GitHub · GitHub`가 보이는 부분, 2026-12-12 00:09]
+![login-github 시험 직후 대화 화면](images/fig-4-1-login-github-session.png)
 
-**그림 1. Playwright MCP로 배포 앱의 깃허브 로그인 단추를 시험한 대화 화면**
+**그림 1. Playwright MCP 시험(00:09) 직후의 대화 화면(2026-12-12 00:10). 왼쪽 요약에 「the login-github redirect to GitHub pass」, 오른쪽은 배포 앱 `/login`(판 `a7271ad`)**
+
+도구 호출(`browser_navigate`, `browser_click`) 자체가 보이는 화면은 캡처하지 않았다. 위 1·2의 결과는 세션의 도구 출력에서 옮겼다.
 
 같은 방법으로 2026-12-10 21:54에는 배포 첫 화면에서 공고 2.6.11항 점검 코드를 실행했다(`browser_evaluate`, 결과 `"ok": ["build-sha","submitter"], "bad": []`, `buildSha` `1231611`). 2026-12-12 00:43~00:52에는 응시 화면을 시험했다(응시 시작, 다른 탭 열기, 300초 지난 뒤 다시 들어가기, 순위표 확인, 사례 7).
 
@@ -200,9 +202,13 @@ E_policy  qz_contests_select_all                   SELECT to anon,authenticated
 
 `authenticated`의 `qz_questions` 열 권한에 `correct_choice`, `criterion`, `evidence`, `evidence_source`가 없다. 그래서 응시자는 정답 열을 직접 읽을 수 없다.
 
-[캡처: 4.2 — 대화 화면에서 Supabase MCP `list_tables`(rls_enabled: true)와 `execute_sql`의 권한·정책 조회 결과가 보이는 부분, 2026-12-10 21:40]
+같은 확인을 S3를 마칠 때 TEST-PLAN 6장 D-1~D-4, D-7 질의로 다시 실행했다(기록 커밋 `ddc7dcb`, 2026-12-11 00:39). 그림 2는 그 대화 화면이다. (가)는 `supabase: execute sql 사용함`의 입력과 출력(테이블 권한, `qz_questions` 열 권한), (나)는 D-1 RLS(8개 모두 `relrowsecurity: true`)와 D-2 테이블 권한이다.
 
-**그림 2. Supabase MCP로 테이블 권한과 RLS 정책을 확인한 대화 화면**
+![Supabase MCP execute_sql 입력과 출력](images/fig-4-2a-mcp-execute-sql.png)
+
+![D-1 RLS와 D-2 권한 결과](images/fig-4-2b-mcp-rls-check.png)
+
+**그림 2. Supabase MCP로 테이블 권한과 RLS 정책을 확인한 대화 화면((가) 도구 입력·출력, (나) D-1·D-2 결과, 2026-12-11)**
 
 ## 4.3 클로드에게 시켜 Supabase MCP로 접근 설정을 바꾼 화면
 
@@ -214,12 +220,16 @@ E_policy  qz_contests_select_all                   SELECT to anon,authenticated
 |---|---|---|
 | 2026-12-10 21:40 | `002_grants_rls` | 권한 회수, 열 권한, RLS SELECT 정책 |
 | 2026-12-10 21:44 | `003_attempt_question_integrity` | 배정 문항의 복합 FK, 지각·제출 시각 CHECK(사례 3) |
+| 2026-12-11 00:55 | `004_functions`, `005_lock_triggers` | 쓰기 함수 21개(SECURITY DEFINER)와 EXECUTE 권한, 시작 뒤 잠금 트리거 |
 | 2026-12-11 01:02, 01:04 | `006_review_hardening` | 시각 판정을 잠금 뒤 `clock_timestamp()`로, 함수 검사 보강(사례 5) |
 | 2026-12-12 17:27 | `007_leave_dedupe` | `qz_record_leave`의 2초 중복 무시, `last_leave_at` 열 |
+| 2026-12-13 23:05 | `008_source_keeps_evidence` | 자료 저장 때 승인된 문항의 근거 문장 검사(사례 9) |
 
-[캡처: 4.3 — 대화 화면에서 Supabase MCP `apply_migration`(name: 002_grants_rls)을 부르고 성공 결과가 보이는 부분, 2026-12-10 21:40]
+`002_grants_rls`를 적용한 순간의 화면은 캡처하지 않았다. 그림 3은 같은 방법으로 `004_functions`(함수 21개와 EXECUTE 권한)를 적용할 때, Supabase MCP `apply_migration`이 실행 승인을 묻는 화면이다(2026-12-11 00:55).
 
-**그림 3. 클로드가 Supabase MCP로 테이블 권한과 RLS 정책을 바꾼 대화 화면**
+![apply_migration 004_functions 승인 요청](images/fig-4-3-apply-migration-004.png)
+
+**그림 3. 클로드가 Supabase MCP `apply_migration`으로 `004_functions` 적용을 요청한 대화 화면(2026-12-11 00:55)**
 
 ---
 
@@ -375,6 +385,10 @@ $ git log -1 --oneline && node tests/db/pglite-s4-review.mjs "$(pwd)"
 
 **다. 고친 증거:** 커밋 `f5c9f4f`(`006_review_hardening.sql`, DESIGN v0.9 3.5.1절, CLAUDE.md). 행을 잠근 뒤 `clock_timestamp()`로 판정한다. 같은 스크립트를 다시 실행하자 「`저장 시도 결과 = P0001 BLOCKED:시작된 대회는 고칠 수 없습니다`」, 「`그 대회의 문항 수 = 0`」이 나왔다. Supabase에서도 같은 결과를 확인했다(2026-12-11 01:05).
 
+![사례 5 재현과 고친 뒤 결과](images/fig-case5-pglite-review.png)
+
+**그림 4. 사례 5의 대화 화면(2026-12-11 01:03). 위는 커밋 `9b4c3c6`의 실제 함수로 PGlite 재현(`23514 … violates check constraint`, `그 대회의 문항 수 = 1`), 아래는 006을 넣은 뒤(`BLOCKED`, 문항 수 0, `PASS 128, FAIL 0`)**
+
 ## 5.7 사례 6. 화면을 옮겨도 이전 화면의 채점 표지가 숨은 채 남음
 
 - **틀린 곳:** `lib/actions/auth.ts` 23·44·64행의 앱 안 경로 `redirect()`(커밋 `a7271ad`)와 DESIGN 4.1·4.3절(v0.9). `cacheComponents: true`에서는 화면을 클라이언트에서 옮길 때 이전 화면을 React `<Activity>`로 숨겨 DOM에 남긴다. DESIGN은 「화면마다 `result`는 1개만」이라고 했지만 이 동작을 다루지 않았다.
@@ -398,7 +412,11 @@ a7271ad feat(S6): 로그인(이메일·깃허브), OAuth 콜백 next 검사, 역
 
 **다. 고친 증거:** 커밋 `866c590`(화면 사이 이동을 모두 전체 페이지 이동으로 바꿈, DESIGN 4.3절). 고친 판(build-sha `76bcf69`)에서 다시 로그인하자 `"mains": [true]`, 표지는 `logout`, `build-sha`, `submitter`뿐이었다(`report/test-runs/20261212-S6.md` 9절).
 
-[캡처: 사례 6 — 배포 앱 첫 화면(build-sha `a7271ad`)에서 로그인 뒤 개발자 도구 콘솔에 2.6.11항 점검 코드 결과가 보이는 화면. 있으면 넣고, 없으면 대화 화면 00:12의 JS 출력]
+![판 a7271ad 로그인 뒤 첫 화면](images/fig-case6-a-before-a7271ad.png)
+
+![판 76bcf69 로그인 뒤 첫 화면](images/fig-case6-b-after-76bcf69.png)
+
+**그림 5. 출제자1로 로그인한 첫 화면, 위는 고치기 전 판 `a7271ad`(00:12), 아래는 고친 뒤 판 `76bcf69`(00:17). 숨은 표지는 화면에 보이지 않는다. 그 증거는 나.의 JS 출력이며, 콘솔 캡처는 없다**
 
 ## 5.8 사례 7. 응시 화면을 새로 고쳐도 화면 이탈로 셈
 
@@ -435,7 +453,19 @@ dfa4573 test(S10~S11): 섞기(3명 순서 다름)·지각(지각: 0점, 순위�
 
 고치기 전 기록 커밋은 `4c33a0d`(90eeed3 판 결과), `b9f2f26`(caeacbb 판 결과), `b3cf2e4`(344af0c 판 결과)다. 같은 탭에서 다른 사이트로 갔다 오면 +3으로 세는 문제는 해결하지 못했다(9.1절).
 
-[캡처: 사례 7 — 사용자가 찍은 Edge 화면 3장(판 `3e2f754` 탭 전환 5번, 판 `caeacbb` google 왕복 +3, 판 `344af0c` 탭 전환 2번). 화면 아래 build-sha가 보여야 함]
+![판 3e2f754 탭 전환 뒤 5번](images/fig-case7-a-90eeed3-tab-5.png)
+
+**그림 6. 사례 7 (가) 판 `3e2f754`(앱 코드는 `90eeed3`와 같음)에서 탭 전환 1번 뒤 「5번」(Edge, 2026-12-12 17:11)**
+
+![판 d317903 왕복 전 2번](images/fig-case7-b1-caeacbb-before-google.png)
+
+![판 d317903 왕복 뒤 5번](images/fig-case7-b2-caeacbb-after-google.png)
+
+**그림 7. 사례 7 (나) 판 `d317903`(기록 커밋, 앱 코드는 `caeacbb`와 같음)에서 같은 탭으로 google.com에 갔다가 뒤로 오기 전 「2번」(17:34)과 뒤 「5번」(17:35), +3**
+
+![판 23e8b1d 탭 전환 뒤 2번](images/fig-case7-c-344af0c-tab-2.png)
+
+**그림 8. 사례 7 (다) 판 `23e8b1d`(기록 커밋, 앱 코드는 `344af0c`와 같음)에서 탭 전환 1번 뒤 「2번」(17:45)**
 
 이 사례에서 확인된 것이 하나 더 있다. 앱 안 창에서 합성 이벤트로 시험하면 모든 판이 기대대로 1번이었다. 그러나 실제 Edge에서는 판마다 결과가 달랐다. 합성 이벤트 시험은 실제 브라우저 확인을 대신하지 못한다.
 
@@ -463,7 +493,13 @@ select leave_count, score, is_late, submitted_at at time zone 'Asia/Seoul' from 
 
 **다. 고친 증거:** 커밋 `3e2f754`(기록 6-1·6-2를 「확인 안 함(제출 뒤였음)」으로 바로잡음). 이 뒤로는 이탈 확인 직전에 응시 화면의 `attempt-question`과 DB `submitted_at IS NULL`을 함께 보았다. 다시 확인은 새 대회 「시험-이탈-6」에서 사용자가 Edge로 했다(표 9).
 
-[캡처: 사례 8 — 세션에서 클로드가 「새로 고침 0번 그대로」라고 보고한 대화 화면(2026-12-12 17:05 무렵)과, 17:06 `execute_sql` 결과 `sub_kst 2026-12-12 17:01:46`이 보이는 대화 화면]
+![17:05 대화 화면과 제출된 응시 화면](images/fig-case8-a-session-1705.png)
+
+**그림 9. 사례 8의 대화 화면(2026-12-12 17:05). 왼쪽은 「After the fix, a refresh stays at 0 … Record pushed (9aec97e)」 보고, 오른쪽 응시 화면에는 이미 「답안을 냈습니다」가 있다**
+
+![17:01 제출된 응시 화면](images/fig-case8-b-submitted-1701.png)
+
+**그림 10. 같은 응시 화면(판 `960fb6e`, 17:01). 「답안을 냈습니다」와 「0번」. 17:06 `execute_sql` 결과 화면은 캡처하지 않았다**
 
 ## 5.10 사례 9. 승인한 뒤 자료를 바꾸면 근거 문장이 자료에 없는 승인 문항이 남음
 
@@ -514,7 +550,7 @@ select leave_count, score, is_late, submitted_at at time zone 'Asia/Seoul' from 
 
 ## 6.1 ER 다이어그램
 
-그림 4는 테이블 8개와 그 관계다. 열 이름 옆의 `PK`, `FK`로 키를 나타냈고, 공고 2.7.3항의 필수 열과 이 앱이 더한 열을 모두 담았다.
+그림 11은 테이블 8개와 그 관계다. 열 이름 옆의 `PK`, `FK`로 키를 나타냈고, 공고 2.7.3항의 필수 열과 이 앱이 더한 열을 모두 담았다.
 
 ```mermaid
 erDiagram
@@ -593,7 +629,7 @@ erDiagram
   }
 ```
 
-**그림 4. 퀴즈 대회 DB의 ER 다이어그램**
+**그림 11. 퀴즈 대회 DB의 ER 다이어그램**
 
 출처: `docs/DESIGN.md` 3.1~3.2절을 바탕으로 열을 더해 다시 그림.
 
@@ -657,9 +693,13 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 
 [캡처: 7.2-1 — 깃허브 인증 화면(github.com의 Authorize 화면)]
 
-[캡처: 7.2-2 — 깃허브 계정으로 로그인한 뒤의 역할 정하기 화면 `/onboarding`]
+![역할 정하기 화면](images/fig-7-2-2-onboarding.png)
 
-[캡처: 7.2-3 — 깃허브 계정으로 로그인한 첫 화면(「hj (응시자)」, `logout`, 아래 build-sha가 보이게)]
+**그림 12. 깃허브 계정으로 처음 로그인한 뒤의 역할 정하기 화면 `/onboarding`(2026-12-12 00:14). 표시 이름 칸의 처음 값은 깃허브 사용자 이름이다**
+
+![hj (응시자) 첫 화면](images/fig-7-2-3-github-first-screen.png)
+
+**그림 13. 깃허브 계정으로 로그인한 첫 화면: 「hj (응시자)」, 로그아웃, 판 `a7271ad`(00:13)**
 
 [캡처: 7.2-4 — 깃허브 계정으로 대회에 응시하거나 순위표를 본 화면]
 
@@ -693,7 +733,13 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 2. 대회 이름(`contest-link`)을 눌러 대회 화면에서 시각과 순위표를 본다.
 3. 응시하려면 첫 화면의 이메일 칸이나 「깃허브로 로그인」으로 로그인한다.
 
-[캡처: 8-1 — 외부인 첫 화면(로그인 칸, 대회 목록, 아래 build-sha·submitter)]
+![외부인 첫 화면](images/fig-8-1a-outsider-first-screen.png)
+
+**그림 14. 외부인 첫 화면(오른쪽 창, 2026-12-12 21:10): 로그인 칸, 깃허브로 로그인, 대회 목록. 이 캡처에는 아래 build-sha가 잘려 보이지 않는다**
+
+![외부인 대회 화면과 순위표](images/fig-8-1b-outsider-contest.png)
+
+**그림 15. 외부인이 본 대회 화면(판 `a890b48`, 00:40): 시각, 「응시하려면 첫 화면에서 로그인하세요」, 순위표**
 
 **출제자**
 1. 첫 화면의 `contest-new`로 대회 개최 화면에 가서 이름과 시작·종료 시각(한국 시각)을 넣고 저장한다. 저장하면 대회 화면으로 간다.
@@ -714,9 +760,13 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 3. `submit-answers`를 누르면 `result`에 「제출: 점수 N」이 나온다. 5분이 지난 뒤 내면 「지각: … 0점으로 기록했습니다」가 나온다.
 4. 대회 화면의 내 답안 영역에서 점수와 내가 고른 선택지를 본다. 정답은 공개 시각(종료 + 5분) 뒤에만 보인다.
 
-[캡처: 8-5 — 응시 화면(문항, 남은 시간, 이탈 안내)]
+![응시 화면](images/fig-8-5-attempt.png)
 
-[캡처: 8-6 — 제출 뒤 대회 화면(내 답안, 공개 전이라 정답 없음)과 순위표]
+**그림 16. 응시 화면: 남은 시간(서버 시각 기준), 「응시 화면을 N번 벗어났습니다」 안내, 문항(00:48, 위쪽만)**
+
+![정답 공개 뒤 내 답안과 순위표](images/fig-8-6-my-answers-revealed.png)
+
+**그림 17. 정답 공개 뒤 대회 화면(판 `b64ba4d`, 16:54): 문항마다 「내 선택」과 「정답」, 순위표. 공개 전 화면(정답 없음) 캡처는 없다**
 
 ## 8.3 안내 문구
 
