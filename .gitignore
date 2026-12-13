@@ -46,3 +46,6 @@ playwright-report/
 tests/e2e/.auth/
 tests/e2e/.state.json
 tests/e2e/.out/
+
+# 보고서용으로 고르지 않은 캡처(절대 커밋하지 않음)
+_captures/
