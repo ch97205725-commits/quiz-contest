@@ -277,7 +277,7 @@ ERROR: column "elapsed" does not exist
 
 **다. 고친 증거:** 커밋 `ace0b13`(하위 쿼리에서 소수점을 버린 초를 계산한 뒤 정렬). 같은 실행에서 42.1초와 42.8초가 같은 순위로 나왔고, 순위는 1, 1, 3이었다.
 
-[캡처: 사례 1 — 세션에서 PGlite 실행 결과 `ERROR: column "elapsed" does not exist`가 보이는 대화 화면, 2026-12-10 01:44]
+이 실행의 대화 화면은 캡처하지 않았다. 위 출력은 세션의 도구 출력에서 옮겼다.
 
 ## 5.3 사례 2. 쓸 수 없는 `force-dynamic`을 설계에 적음
 
@@ -528,7 +528,7 @@ select leave_count, score, is_late, submitted_at at time zone 'Asia/Seoul' from 
 
 배포 앱 화면에서 이 문구가 보이는지는 확인 안 함.
 
-[캡처: 사례 9 — 세션에서 Supabase `execute_sql` 결과 `evidence_in_source:false`(23:03)와 008 적용 뒤 `step2 … BLOCKED:승인된 문항의 근거 문장이 새 자료에 없습니다`(23:05)가 보이는 대화 화면]
+이 두 실행의 대화 화면은 캡처하지 않았다. 실행한 SQL과 출력 원문은 `report/test-runs/20261213-2305-C9-source.md`에 있다.
 
 ## 5.11 사례 기록의 점검
 
@@ -537,7 +537,7 @@ select leave_count, score, is_late, submitted_at at time zone 'Asia/Seoul' from 
 증거가 약한 곳은 아래와 같다. 채점 전에 사용자가 판단할 일이다.
 
 - **사례 1의 나.:** 같은 터미널의 `git log -1 --oneline`이 없다. 고치기 전 상태는 세션 시각(01:44:45, 고친 커밋보다 5초 앞)으로만 보인다.
-- **사례 2·4·5의 나.:** 세션의 도구 출력이다. 보고서에는 대화 화면 캡처를 함께 넣는 것이 안전하다(공고 1.2절 2번).
+- **사례 2·4의 나.:** 세션의 도구 출력이다. 대화 화면 캡처는 없다(사례 5는 그림 4로 넣었다).
 - **사례 6의 나.:** 출력은 사용자가 로그인한 브라우저 창에서 클로드가 JS로 얻은 것이다. 같은 화면의 콘솔 캡처는 기록에 없다.
 
 `report/cases.md`에 없는 일도 기록에는 있다. 예를 들어 승인 뒤 `result`가 바뀌지 않던 버그(`a890b48`로 고침, `report/test-runs/20261212-S7-S11-basic.md` ②)와, S12에서 서버 액션 요청의 필드 이름을 잘못 만들어 두 결과를 무효로 적은 일(`report/attacks.md`)이다. 이 둘은 고치기 전 커밋이 따로 없어 사례로 올리지 않았다.
@@ -669,19 +669,13 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 
 ## 7.1 설정한 과정
 
-깃허브 OAuth 앱 등록과 Supabase 설정은 사용자가 웹 화면에서 했다. 클로드는 이 화면들을 보지 않았다. 아래 1~3번의 화면 순서와 값은 사용자가 캡처로 채운다. 4~6번은 클로드가 코드로 한 일과 확인 결과다.
+깃허브 OAuth 앱 등록과 Supabase 설정은 사용자가 웹 화면에서 했다. 클로드는 이 화면들을 보지 않았다. 아래 1~3번은 사용자가 한 일이며, 그 설정 화면은 캡처하지 않았다(설정이 동작한 것은 4~6번과 7.2절로 확인했다). 4~6번은 클로드가 코드로 한 일과 확인 결과다.
 
 1. **깃허브 OAuth 앱 만들기**(사용자): 깃허브 Settings → Developer settings → OAuth Apps에서 앱을 만들었다. Authorization callback URL은 Supabase의 콜백 주소 `https://pjxdrakfykxbexukfeoc.supabase.co/auth/v1/callback`이다(4번의 인증 주소에 `redirect_uri`로 보임).
 
-   [캡처: 7.1-1 — 깃허브 OAuth App 설정 화면(Homepage URL, Authorization callback URL). Client secret은 가릴 것]
-
 2. **Supabase에 GitHub provider 켜기**(사용자, 2026-12-10 확인): Authentication → Sign In / Providers → GitHub에 Client ID와 Client Secret을 넣고 켰다.
 
-   [캡처: 7.1-2 — Supabase GitHub provider가 켜진 화면. Client Secret은 가릴 것]
-
 3. **Supabase URL 설정**(사용자): Site URL을 배포 주소로, Redirect URLs에 `https://quiz-contest-silk.vercel.app/auth/callback`과 `http://localhost:3000/auth/callback`을 넣었다(DESIGN 4.2절). (사용자 확인: 실제로 넣은 값)
-
-   [캡처: 7.1-3 — Supabase Authentication → URL Configuration 화면]
 
 4. **앱 코드**(클로드, 커밋 `a7271ad`): `login-github` 단추는 서버 액션에서 `signInWithOAuth({provider:'github', redirectTo: SITE_URL + '/auth/callback'})`을 부른다. `/auth/callback`은 `exchangeCodeForSession`으로 세션을 만든 뒤, 프로필이 없으면 `/onboarding`으로, 있으면 첫 화면으로 보낸다. `next` 값은 `/`로 시작하고 `//`로 시작하지 않는 경로만 허용한다.
 5. **열린 리다이렉트 시험**(클로드, curl): `next=//evil.example`, `next=/%5Cevil.example`, `next=https://evil.example`은 모두 `Location: https://quiz-contest-silk.vercel.app/`로 바뀌었다(`report/test-runs/20261212-S6.md` 2절).
@@ -691,7 +685,7 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 
 사용자가 자기 깃허브 계정으로 로그인해 역할(응시자)을 골랐다. Supabase MCP로 조회한 결과는 `display_name=hj, role=player, provider=github`였고, 계정이 만들어지고 20초 뒤 프로필이 생겼다(2026-12-12). 그 뒤 첫 화면에 「hj (응시자)」와 `logout`이 보였다. 같은 사용자로 역할을 바꾸려는 시도 4가지(함수 재호출, UPDATE, DELETE, INSERT)는 모두 막혔다(S6 기록 11절).
 
-[캡처: 7.2-1 — 깃허브 인증 화면(github.com의 Authorize 화면)]
+깃허브 인증 화면(Authorize)은 처음 승인할 때만 나오므로 다시 찍을 수 없고, 그때 캡처하지 않았다. 인증 화면으로 가는 주소(`client_id`, `redirect_to`, `redirect_uri`)는 `report/test-runs/20261212-S6.md`에 있다.
 
 ![역할 정하기 화면](images/fig-7-2-2-onboarding.png)
 
@@ -735,7 +729,7 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 
 ![외부인 첫 화면](images/fig-8-1a-outsider-first-screen.png)
 
-**그림 14. 외부인 첫 화면(오른쪽 창, 2026-12-12 21:10): 로그인 칸, 깃허브로 로그인, 대회 목록. 이 캡처에는 아래 build-sha가 잘려 보이지 않는다**
+**그림 14. 외부인 첫 화면(로그인하지 않은 새 브라우저 창, 판 `6f1d9d0`, 2026-12-13 23:25, 페이지 전체): 로그인 칸, 깃허브로 로그인, 대회 목록 64개, 아래 build-sha·submitter**
 
 ![외부인 대회 화면과 순위표](images/fig-8-1b-outsider-contest.png)
 
@@ -748,11 +742,17 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 4. 승인 문항이 5~20개가 되면 응시할 수 있다는 안내가 보인다.
 5. 대회가 시작되면 「대회가 시작되어 고칠 수 없습니다」가 보이고 편집 칸이 사라진다. 응시 목록에서 응시마다 점수와 `leave-count`를 본다.
 
-[캡처: 8-2 — 출제자 대회 개최 화면]
+![대회 개최 화면](images/fig-8-2-contest-new.png)
 
-[캡처: 8-3 — 출제자 대회 화면(자료 칸, 문항 입력 칸, 초안 카드와 question-approve)]
+**그림 16. 출제자 대회 개최 화면(출제자1, 판 `6f1d9d0`, 2026-12-13 23:27, 저장 전). 기록 `report/test-runs/20261213-2328-S14-captures.md`**
 
-[캡처: 8-4 — 시작 뒤 출제자 대회 화면(잠금 안내, 응시 목록과 leave-count)]
+![출제자 대회 화면과 초안 카드](images/fig-8-3-setter-draft-card.png)
+
+**그림 17. 시작 전 출제자 대회 화면(「시험-캡처-8-3」, 23:28): 자료 칸, AI 초안 단추, 문항 입력 칸, 초안 카드와 「승인」(`question-approve`)**
+
+![시작 뒤 출제자 대회 화면](images/fig-8-4-setter-after-start.png)
+
+**그림 18. 시작 뒤(종료) 출제자 대회 화면(「시험-기본기능-2」, 23:28): 「대회가 시작되어 고칠 수 없습니다」, 승인 문항(편집 단추 없음), 응시 목록의 화면 이탈 횟수(`leave-count`)와 순위표**
 
 **응시자**
 1. 진행 중인 대회 화면에서 `start-attempt`를 누르면 응시 화면으로 간다. 응시 중에 다시 들어오면 「이어 풀기」 링크가 보인다(새 응시가 아님).
@@ -762,11 +762,11 @@ S12에서 배포 앱과 Supabase REST에 규칙을 어기는 요청 71건을 보
 
 ![응시 화면](images/fig-8-5-attempt.png)
 
-**그림 16. 응시 화면: 남은 시간(서버 시각 기준), 「응시 화면을 N번 벗어났습니다」 안내, 문항(00:48, 위쪽만)**
+**그림 19. 응시 화면: 남은 시간(서버 시각 기준), 「응시 화면을 N번 벗어났습니다」 안내, 문항(00:48, 위쪽만)**
 
 ![정답 공개 뒤 내 답안과 순위표](images/fig-8-6-my-answers-revealed.png)
 
-**그림 17. 정답 공개 뒤 대회 화면(판 `b64ba4d`, 16:54): 문항마다 「내 선택」과 「정답」, 순위표. 공개 전 화면(정답 없음) 캡처는 없다**
+**그림 20. 정답 공개 뒤 대회 화면(판 `b64ba4d`, 16:54): 문항마다 「내 선택」과 「정답」, 순위표. 공개 전 화면(정답 없음) 캡처는 없다**
 
 ## 8.3 안내 문구
 
