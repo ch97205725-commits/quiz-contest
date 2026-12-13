@@ -74,6 +74,8 @@
 
 출처: `git log --format='%h %ad' -- <파일>` 출력(2026-12-13 실행).
 
+PRD v0.2(`3a94a71`), DESIGN v0.3(`ace0b13`), TEST-PLAN v0.3(`f55a6ce`)의 수정은 사용자가 별도의 Claude 웹 대화(claude.ai)에서 문서 검토 도움을 받고, 그 지적을 이 세션에 수정 지시로 전달한 것이다.
+
 구현은 `docs/PLAN.md`의 단계 S0~S14를 따랐다. 커밋 메시지마다 단계 번호를 붙였다(예: `feat(S4): …`, `fix(S10): …`, `test(S12): …`). 단계를 마칠 때의 확인 결과는 `report/test-runs/`에 명령과 출력 원문으로 남겼다.
 
 **표 2. 단계별 확인 기록**
@@ -160,13 +162,16 @@ PLAN과 TEST-PLAN은 S4(2026-12-11)까지 개정했다. S5 이후 단계의 결�
 
 ## 4.1 Playwright MCP로 배포 앱의 기능을 시험한 화면
 
-2026-12-10 21:54, 클로드가 Playwright MCP로 배포 주소 `https://quiz-contest-silk.vercel.app/`를 열고(`browser_navigate`) 공고 2.6.11항 점검 코드를 실행했다(`browser_evaluate`). 결과는 `"ok": ["build-sha","submitter"], "bad": []`, `buildSha` `1231611`이었다. 이때 찍은 화면이 `report/screens/s1-deploy-1231611.png`다.
+2026-12-12 00:09, 클로드가 Playwright MCP로 배포 앱의 깃허브 로그인 기능을 시험했다(7장).
 
-[캡처: 4.1 — 대화 화면에서 Playwright MCP `browser_navigate`(배포 주소)와 `browser_evaluate`의 결과 `ok: [build-sha, submitter]`가 보이는 부분, 2026-12-10 21:54~21:55]
+1. 00:09:12 `browser_navigate`로 배포 주소 `https://quiz-contest-silk.vercel.app/`를 열었다. 결과는 `Page Title: 퀴즈 대회`였다.
+2. 00:09:15 `browser_click`으로 `[data-testid="login-github"]` 단추를 눌렀다. 00:09:18의 결과는 `Page URL: https://github.com/login?client_id=…`, `Page Title: Sign in to GitHub · GitHub`였다. 주소 안의 `redirect_to`는 배포 주소의 `/auth/callback`이었고, `redirect_uri`는 Supabase 프로젝트의 `/auth/v1/callback`이었다.
 
-**그림 1. Playwright MCP로 배포 첫 화면의 표지를 점검한 대화 화면**
+[캡처: 4.1 — 대화 화면에서 Playwright MCP `browser_navigate`(배포 주소)와 `browser_click`(`login-github`)을 부르고, 결과 `Page URL: https://github.com/login?…`과 `Page Title: Sign in to GitHub · GitHub`가 보이는 부분, 2026-12-12 00:09]
 
-2026-12-12 00:09에는 같은 방법으로 `login-github` 단추를 눌러 깃허브 인증 화면으로 가는 것을 확인했다(7장).
+**그림 1. Playwright MCP로 배포 앱의 깃허브 로그인 단추를 시험한 대화 화면**
+
+같은 방법으로 2026-12-10 21:54에는 배포 첫 화면에서 공고 2.6.11항 점검 코드를 실행했다(`browser_evaluate`, 결과 `"ok": ["build-sha","submitter"], "bad": []`, `buildSha` `1231611`). 2026-12-12 00:43~00:52에는 응시 화면을 시험했다(응시 시작, 다른 탭 열기, 300초 지난 뒤 다시 들어가기, 순위표 확인, 사례 7).
 
 ## 4.2 Supabase MCP로 테이블과 접근 설정을 확인한 화면
 
@@ -231,7 +236,7 @@ E_policy  qz_contests_select_all                   SELECT to anon,authenticated
 ## 5.2 사례 1. 순위표 SQL이 실행되지 않음
 
 - **틀린 곳:** `docs/DESIGN.md` 3.8절 253행 `select rank() over (order by a.score desc, elapsed asc) as rank,`(커밋 `a9a0383`). window의 `ORDER BY`에서 같은 SELECT의 별명 `elapsed`를 썼다.
-- **찾은 사람:** 사용자(2026-12-10 01:43, 세션에서 DESIGN 수정 지시로 지적).
+- **찾은 사람:** 사용자가 별도의 Claude 웹 대화(claude.ai)에서 문서 검토 도움을 받아 찾은 지적이다. 사용자가 그 지적을 이 세션에 DESIGN 수정 지시로 전달했다(2026-12-10 01:43). 클로드는 지시를 받은 뒤 PGlite로 실행해 확인했다(나).
 
 **가. 틀렸다는 증거**
 - 커밋 `a9a0383`(2026-12-10 01:40)의 `docs/DESIGN.md` 253행.
@@ -693,7 +698,7 @@ S13 E2E 16건은 이 사용 순서를 배포 앱(build-sha `aa6cc7b`)에서 따�
 
 - **현상:** 한 사람이 여러 계정으로 응시하면, 제출 직후 보이는 점수로 어떤 답이 맞았는지 좁힐 수 있다(S4 리뷰 지적 4).
 - **원인:** 공고 2.3절 2번이 「제출한 뒤 자기 점수를 바로 확인」하게 요구한다. 문항별 정오는 공개 시각 전에 주지 않지만, 점수 자체는 막을 수 없다.
-- **판단:** 공고가 요구하는 동작이라 받아들였다. `report/reviews.md`에는 README 「알려진 한계」에 적기로 했으나, 아직 적지 않았다.
+- **판단:** 공고가 요구하는 동작이라 받아들였다. README 「알려진 한계」에 적었다(`report/reviews.md` S4 지적 4의 처리).
 
 ## 9.3 확인하지 못한 것
 
@@ -724,7 +729,7 @@ S13 E2E 16건은 이 사용 순서를 배포 앱(build-sha `aa6cc7b`)에서 따�
 1. 사례 8(5.9절)에서 클로드는 제출이 끝난 응시로 「새로 고침 0번 그대로」라고 보고했고, 내가 「방금 제출은 내가 한 것」이라고 알려 준 뒤에야 바로잡혔다. 그때 무엇을 보고 이상하다고 느꼈나? 앞으로 「확인했다」는 보고를 받으면 무엇부터 다시 보겠나?
 2. 사례 7(5.8절, 표 8)에서 앱 안 창의 합성 이벤트로는 모든 판이 1번이었지만 Edge에서는 5번, +3, 2번이 나왔다. 실제 브라우저로 직접 해 본 확인과 클로드의 자동 확인은 무엇이 달랐나? 결국 되돌리기(f321333)를 고른 판단을 어떻게 보나?
 3. 사례 3·5(5.4·5.6절)는 PGlite 규칙 시험 128건이 모두 통과한 뒤에 리뷰어가 찾은 허점이었다. 「시험이 모두 통과했다」는 말을 이제 어떻게 받아들이나? 리뷰어 지적을 받아들이기 전에 재현을 요구한 것(3.3절 표 5)은 도움이 되었나?
-4. 사례 1(5.2절)은 내가 SQL을 직접 읽고 찾은 유일한 사례였고, 나머지는 클로드나 리뷰어가 찾은 것을 내가 확인했다. 설계 문서를 먼저 고치고 코드를 고치는 절차(2장)를 다음 프로젝트에서도 쓰겠나? 쓴다면 무엇을 바꾸겠나?
+4. 사례 1(5.2절)은 내가 별도의 Claude 웹 대화에서 문서 검토 도움을 받아 찾은 지적을 이 세션에 지시로 전달한 사례였고, 나머지는 클로드나 리뷰어가 찾았다. PRD·DESIGN·TEST-PLAN의 수정 지시도 같은 방식이었다(2장). 설계 문서를 먼저 고치고 코드를 고치는 절차(2장)를 다음 프로젝트에서도 쓰겠나? 쓴다면 무엇을 바꾸겠나?
 -->
 
 ---
