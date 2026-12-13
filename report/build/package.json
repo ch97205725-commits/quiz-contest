@@ -1,0 +1,8 @@
+{
+  "name": "report-build",
+  "private": true,
+  "type": "module",
+  "description": "report/report.md -> report/report.pdf",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "marked": "18.4.1", "pdf-lib": "1.17.1" }
+}

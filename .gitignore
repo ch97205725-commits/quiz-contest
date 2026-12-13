@@ -49,3 +49,6 @@ tests/e2e/.out/
 
 # 보고서용으로 고르지 않은 캡처(절대 커밋하지 않음)
 _captures/
+
+# 보고서 PDF 빌드 스크립트(위의 build/ 무시에서 뺌)
+!report/build/
