@@ -259,3 +259,31 @@
   `components/AttemptClient.tsx:74`: `if (done) { takeLeftMark(); return; }`
 - **고친 것:** 기록 6-1·6-2를 「확인 안 함(제출 뒤였음)」으로 바꿨다. 앞으로 이탈 확인 때는 동작 직전에 응시 화면에 `attempt-question`이 있는지와 DB `submitted_at IS NULL`을 함께 본다.
 - **다시 확인:** 새 대회 「시험-이탈-6」에서 사용자가 실제 브라우저(Edge)로 한다.
+
+## 사례 9. 승인한 뒤 자료를 바꾸면 근거 문장이 자료에 없는 승인 문항이 남음(`qz_save_source`)
+
+- **틀린 곳:** `qz_save_source`(`db/migrations/004_functions.sql`, 커밋 `9b4c3c6`; `006_review_hardening.sql` 50~81행, 커밋 `f5c9f4f`). 본인 대회, 시작 전, 길이만 검사했다. DESIGN v0.16 3.6절 2번은 근거 문장을 승인할 때 한 번만 검사했다.
+- **영향:** 출제자가 승인한 뒤 시작 전에 자료를 바꾸면, `approved = true`인데 근거 문장이 지금 자료에 없는 문항이 대회에 쓰인다. 공고 2.5절 3번 「모든 문항은 출제자가 준 자료에서 그대로 따온 근거 문장(question-evidence)을 가져야 하며, 이 근거 문장이 자료에 없으면 승인할 수 없음」을 피해 가는 길이다.
+- **찾은 사람:** 서브에이전트 `rules-reviewer`(2026-12-13 22:54 최종 검토, 코드 읽기만 함). 클로드가 PGlite와 Supabase에서 재현했다. 고칠 방법(저장 때 검사해 막기)은 사용자가 정했다.
+- **나. 직접 확인한 증거:** 세션 「기말 과제 웹 앱 개발」, 2026-12-13. 기록 `report/test-runs/20261213-2305-C9-source.md`.
+  PGlite(001~007), 같은 명령에서:
+  ```
+  $ git log -1 --oneline
+  3cdf44c docs(S14): 보고서 고침 — …
+  OK    승인 [{"qz_approve_question":""}]
+  OK    지적 1: 승인 뒤 자료를 근거가 없는 글로 바꿈 [{"qz_save_source":""}]
+  지적 1 결과: [{"approved":true,"evidence_in_source":false}]
+  ```
+  Supabase MCP `execute_sql`(역할 authenticated, 출제자2, 커밋하지 않음):
+  ```
+  {"kst":"2026-12-13 23:03:22.414908","title":"시험-사례9-고치기전","approved":true,
+ "source_text":"노을리의 우물은 마을 북쪽에 있다.","evidence":"노을리 학교의 종은 하루에 세 번 울린다.","evidence_in_source":false}
+  ```
+- **고친 것:** DESIGN v0.17(`cf8d77b`, 3.6절 6번) → 마이그레이션 `008_source_keeps_evidence.sql`(`bb819d8`). `qz_save_source`가 대회 행을 잠근 뒤 그 대회의 승인된 문항마다 `strpos(새 자료, btrim(evidence)) > 0`을 검사하고, 하나라도 없으면 `BLOCKED:승인된 문항의 근거 문장이 새 자료에 없습니다(승인 취소 후 바꾸세요)`로 막는다.
+- **다시 확인:** PGlite(`tests/db/pglite-c9-source.mjs`)와 Supabase(23:05:47)에서 ① 같은 자료 재저장 → 저장됨, ② 근거를 지운 자료 → 막힘.
+  ```
+  {"kst":"2026-12-13 23:05:47.149494","step1":"saved",
+ "step2":"P0001 BLOCKED:승인된 문항의 근거 문장이 새 자료에 없습니다(승인 취소 후 바꾸세요)",
+ "approved":true,"evidence_in_source":true}
+  ```
+  배포 앱 화면의 문구는 확인 안 함.
