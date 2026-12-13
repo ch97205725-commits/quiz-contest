@@ -1,6 +1,7 @@
 # DESIGN: 공정한 온라인 퀴즈 대회 웹 앱
 
-- 판: v0.16 (2026-12-12) — 사례 7(이어서 4): v0.15(`344af0c`)는 Edge에서 탭 전환이 2번으로 세어져 v0.14보다 나빴다. 사용자 지시로 되돌려 4.4절은 v0.14와 같다. 같은 탭에서 다른 사이트로 갔다 오면 여러 번 세어지는 것은 해결하지 못함(README 「알려진 한계」)
+- 판: v0.17 (2026-12-13) — 사례 9: 승인한 뒤 자료를 바꾸면 근거 문장이 자료에 없는 승인 문항이 남았다(rules-reviewer 지적, PGlite·Supabase 재현). `qz_save_source`가 그 대회의 승인된 문항마다 근거 문장이 새 자료에 그대로 들어 있는지 검사하고, 하나라도 없으면 막는다(3.5절 표, 3.6절 6번, 마이그레이션 008)
+- v0.16 (2026-12-12) — 사례 7(이어서 4): v0.15(`344af0c`)는 Edge에서 탭 전환이 2번으로 세어져 v0.14보다 나빴다. 사용자 지시로 되돌려 4.4절은 v0.14와 같다. 같은 탭에서 다른 사이트로 갔다 오면 여러 번 세어지는 것은 해결하지 못함(README 「알려진 한계」)
 - v0.15 (2026-12-12): 떠난 상태를 `sessionStorage`에 둠(되돌림)
 - v0.14 (2026-12-12) — 사례 7(이어서 2): Edge에서 탭 전환 1번이 여러 번으로 셈. 한 번 떠남은 1번, 1초 미만은 세지 않음, 같은 응시의 다른 탭은 세지 않음, 서버는 2초 안의 중복을 무시(`qz_attempts.last_leave_at`, 007)(3장·4.4절)
 - v0.13 (2026-12-12): 사례 7(이어서): 같은 탭에서 다른 페이지로 갔다가 돌아오면 1번 센다. 새로 고침과는 navigation type으로 구별(4.4절)
@@ -225,7 +226,7 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 | `qz_create_profile(display_name, role)` | authenticated | 프로필 없음, role ∈ {setter, player}, 이름 1~30자 | 자기 프로필 1회 생성(R-ROLE-1·2, S-3) |
 | `qz_create_contest(title, starts_at, ends_at)` | authenticated | role=setter, starts_at > now(), 길이 6분~24시간 | 대회 생성, setter_id = auth.uid() |
 | `qz_update_contest(id, title, starts_at, ends_at)` | authenticated | 본인 대회, now() < 기존 starts_at, 새 시각도 위 조건 | 수정(R-LOCK-1·2) |
-| `qz_save_source(contest_id, text)` | authenticated | 본인 대회, 시작 전, 1~20,000자 | 자료 저장(upsert) |
+| `qz_save_source(contest_id, text)` | authenticated | 본인 대회, 시작 전, 1~20,000자, **승인된 문항마다 근거 문장(앞뒤 공백 뺀 값)이 새 자료에 그대로 들어 있음**(3.6절 6번). 하나라도 없으면 `BLOCKED:승인된 문항의 근거 문장이 새 자료에 없습니다(승인 취소 후 바꾸세요)` | 자료 저장(upsert). 같은 자료를 다시 저장하면 검사를 통과한다 |
 | `qz_save_question(contest_id, body, choices, correct, criterion, evidence, evidence_source, origin)` | authenticated | 본인 대회, 시작 전, 선택지 4개, 정답 1~4 | 초안 추가(approved=false) |
 | `qz_update_question(id, …)` | authenticated | 본인 대회, 시작 전, **초안만** | 초안 수정 |
 | `qz_delete_question(id)` | authenticated | 본인 대회, 시작 전 | 삭제 |
@@ -269,6 +270,7 @@ revoke all on sequence qz_ai_calls_id_seq from public, anon, authenticated;
 3. **근거의 출처**: `evidence_source`가 공백이 아니어야 함.
 4. **선택지 서로 다름**: 각 선택지의 앞뒤 공백을 빼고 연속 공백을 1개로, 소문자로 바꾼 뒤 4개가 모두 다르고 빈 것이 없어야 함.
 5. 자료가 저장되어 있지 않으면 2번에서 막힘.
+6. **승인 뒤 자료 변경**: 2번은 승인할 때 한 번만 검사하므로, 승인 뒤 자료를 바꾸면 깨질 수 있다. 그래서 `qz_save_source`가 대회 행을 잠근 뒤 그 대회의 승인된 문항마다 2번과 같은 식(`strpos(새 자료, btrim(evidence)) > 0`)으로 검사하고, 하나라도 없으면 저장하지 않는다. 자료를 바꾸려면 그 문항의 승인을 먼저 취소한다. 승인을 자동으로 풀지는 않는다(출제자가 모르는 사이 승인 문항 수가 바뀌지 않게).
 
 ### 3.7 채점(`qz_submit_attempt`)
 
