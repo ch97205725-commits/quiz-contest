@@ -1,0 +1,25 @@
+// 사례 9: 승인 뒤 자료 변경 검사(008). 001~008을 PGlite에 적용하고 ① 같은 자료 재저장 → 저장, ② 근거를 지운 자료 → 막힘, ③④ 승인 취소 뒤에는 저장을 확인한다. 실행: node tests/db/pglite-c9-source.mjs <저장소 경로>
+import { readFileSync, readdirSync } from 'node:fs';
+const repo = process.argv[2];
+import { PGlite } from '@electric-sql/pglite';
+const db = new PGlite();
+await db.exec(`create role anon nologin; create role authenticated nologin;
+  create schema auth; create table auth.users (id uuid primary key, email text);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+  grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+  grant usage on schema public to anon, authenticated;`);
+for (const f of readdirSync(`${repo}/db/migrations`).filter(f => /^\d{3}_.*\.sql$/.test(f)).sort()) await db.exec(readFileSync(`${repo}/db/migrations/${f}`, 'utf8'));
+const S = '00000000-0000-0000-0000-00000000000a';
+await db.exec(`insert into auth.users values ('${S}','setter@test'); insert into public.qz_profiles values ('${S}','시험-출제자','setter');`);
+const run = async (label, sql) => { await db.exec('reset role'); await db.query(`select set_config('test.uid','${S}',false)`); await db.exec('set role authenticated');
+  try { const r = await db.query(sql); console.log('OK   ', label, JSON.stringify(r.rows)); return r.rows; } catch (e) { console.log('ERR  ', label, e.message); } finally { await db.exec('reset role'); } };
+const [{ c }] = await run('대회 만들기', `select public.qz_create_contest('시험-검토', now() + interval '1 day', now() + interval '1 day 10 minutes') c`);
+await run('자료 저장(근거 포함)', `select public.qz_save_source('${c}', '노을리 학교의 종은 하루에 세 번 울린다.')`);
+const [{ q }] = await run('문항 저장(근거=자료 문장)', `select public.qz_save_question('${c}', '종은 몇 번?', array['한 번','두 번','세 번','네 번'], 3, null, '노을리 학교의 종은 하루에 세 번 울린다.', '시험 자료') q`);
+await run('승인', `select public.qz_approve_question('${q}')`);
+await run('① 같은 자료 재저장', `select public.qz_save_source('${c}', '노을리 학교의 종은 하루에 세 번 울린다.')`);
+await run('② 근거를 지운 자료', `select public.qz_save_source('${c}', '전혀 다른 자료입니다.')`);
+await run('③ 승인 취소', `select public.qz_unapprove_question('${q}')`);
+await run('④ 승인 취소 뒤 같은 자료 변경', `select public.qz_save_source('${c}', '전혀 다른 자료입니다.')`);
+await db.exec('reset role');
+console.log('마지막 상태:', JSON.stringify((await db.query(`select q.approved, s.source_text from public.qz_questions q join public.qz_contest_sources s using (contest_id) where q.id = '${q}'`)).rows));

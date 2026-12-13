@@ -3,9 +3,9 @@
 --   테이블·제약: pg_attribute, pg_constraint(pg_get_constraintdef), 색인: pg_get_indexdef
 --   RLS·권한: pg_class.relrowsecurity, pg_policies, information_schema.role_table_grants·column_privileges·routine_privileges
 --   함수·트리거: pg_get_functiondef, pg_get_triggerdef
--- 변경 이력은 db/migrations/001~007에 있다. 이 파일은 그 결과를 한 번에 보인다.
+-- 변경 이력은 db/migrations/001~008에 있다. 008(2026-12-13 23:05 적용, 사례 9)은 qz_save_source만 바꿨고, 아래 함수는 적용 뒤의 정의다. 이 파일은 그 결과를 한 번에 보인다.
 -- 전제: Supabase의 auth 스키마(auth.users, auth.uid())와 역할 anon, authenticated가 있다.
--- 확인(2026-12-13): PGlite에 이 파일만 적용한 DB와 001~007을 차례로 적용한 DB의 카탈로그를 비교했다(252항목).
+-- 확인(2026-12-13): PGlite에 이 파일만 적용한 DB와 001~008을 차례로 적용한 DB의 카탈로그를 비교했다(252항목, 2026-12-13 008 적용 뒤 다시 비교).
 --   다른 것은 qz_record_leave의 함수 본문 1곳뿐이다. 007 파일에 있는 주석 1줄
 --   「-- 2초 안의 중복 호출: 늘리지 않고 지금 값을 돌려준다」가 Supabase에 적용된 본문에는 없다. 주석을 빼면 같다.
 
@@ -770,6 +770,12 @@ begin
   end if;
   if p_text is null or char_length(p_text) not between 1 and 20000 then
     raise exception using errcode = 'P0001', message = 'BLOCKED:자료는 1~20,000자여야 합니다';
+  end if;
+  if exists (select 1 from public.qz_questions q
+              where q.contest_id = p_contest_id and q.approved
+                and strpos(p_text, btrim(coalesce(q.evidence, ''))) = 0) then
+    raise exception using errcode = 'P0001',
+      message = 'BLOCKED:승인된 문항의 근거 문장이 새 자료에 없습니다(승인 취소 후 바꾸세요)';
   end if;
   insert into public.qz_contest_sources (contest_id, source_text, updated_at)
     values (p_contest_id, p_text, now())
