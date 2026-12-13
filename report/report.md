@@ -552,86 +552,11 @@ select leave_count, score, is_late, submitted_at at time zone 'Asia/Seoul' from 
 
 그림 11은 테이블 8개와 그 관계다. 열 이름 옆의 `PK`, `FK`로 키를 나타냈고, 공고 2.7.3항의 필수 열과 이 앱이 더한 열을 모두 담았다.
 
-```mermaid
-erDiagram
-  auth_users ||--o| qz_profiles : "user_id"
-  qz_profiles ||--o{ qz_contests : "setter_id"
-  qz_contests ||--o| qz_contest_sources : "contest_id"
-  qz_contests ||--o{ qz_questions : "contest_id"
-  qz_contests ||--o{ qz_attempts : "contest_id"
-  qz_profiles ||--o{ qz_attempts : "player_id"
-  qz_attempts ||--o{ qz_attempt_questions : "attempt_id"
-  qz_questions ||--o{ qz_attempt_questions : "question_id"
-  qz_attempts ||--o{ qz_responses : "attempt_id"
-  qz_attempt_questions ||--o| qz_responses : "attempt_id, question_id"
-  qz_profiles ||--o{ qz_ai_calls : "user_id"
-
-  qz_profiles {
-    uuid user_id PK
-    text display_name
-    text role "setter | player"
-    timestamptz created_at
-  }
-  qz_contests {
-    uuid id PK
-    uuid setter_id FK
-    text title
-    timestamptz starts_at
-    timestamptz ends_at "6분~24시간"
-    timestamptz created_at
-  }
-  qz_contest_sources {
-    uuid contest_id PK
-    text source_text "1~20000자"
-    timestamptz updated_at
-  }
-  qz_questions {
-    uuid id PK
-    uuid contest_id FK
-    text body
-    text_array choices "4개"
-    smallint correct_choice "1~4"
-    boolean approved
-    text criterion
-    text evidence
-    text evidence_source
-    text origin "manual | ai"
-  }
-  qz_attempts {
-    uuid id PK
-    uuid contest_id FK
-    uuid player_id FK
-    timestamptz started_at
-    timestamptz submitted_at
-    smallint score
-    boolean is_late
-    integer leave_count
-    timestamptz last_leave_at
-  }
-  qz_attempt_questions {
-    uuid attempt_id PK
-    uuid question_id PK
-    uuid contest_id FK
-    smallint position
-    smallint_array choice_order
-  }
-  qz_responses {
-    uuid attempt_id PK
-    uuid question_id PK
-    smallint choice "1~4"
-  }
-  qz_ai_calls {
-    bigint id PK
-    uuid user_id FK
-    uuid contest_id FK
-    timestamptz created_at
-    boolean ok
-  }
-```
+![퀴즈 대회 DB의 ER 다이어그램](images/fig-6-1-er-diagram.png)
 
 **그림 11. 퀴즈 대회 DB의 ER 다이어그램**
 
-출처: `docs/DESIGN.md` 3.1~3.2절을 바탕으로 열을 더해 다시 그림.
+출처: `docs/DESIGN.md` 3.1~3.2절을 바탕으로 열을 더해 다시 그림. Mermaid 원본은 `report/images/fig-6-1-er-diagram.mmd`이고, `@mermaid-js/mermaid-cli` 12.2.0(`mmdc`)로 그림으로 바꿨다.
 
 ## 6.2 테이블 설명
 
